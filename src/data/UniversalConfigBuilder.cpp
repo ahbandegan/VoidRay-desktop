@@ -240,26 +240,17 @@ QJsonObject UniversalConfigBuilder::buildSingBoxTunInbound(const AppSettings& se
     if (settings.ipv6Enabled) {
         addresses.append(QString::fromLatin1(Constants::SingBoxTunIpv6));
     }
-    QJsonArray excluded{
-        QStringLiteral("127.0.0.0/8"),
-        QStringLiteral("169.254.0.0/16"),
-        QStringLiteral("224.0.0.0/4"),
-        QStringLiteral("255.255.255.255/32"),
-    };
-    if (settings.ipv6Enabled) {
-        excluded.append(QStringLiteral("::1/128"));
-        excluded.append(QStringLiteral("fe80::/10"));
-        excluded.append(QStringLiteral("ff00::/8"));
-    }
+    // Keep auto_route + strict_route without split route_exclude_address so Linux policy routing
+    // keeps a single default (prefixlen 0) route in the TUN table and preserves LAN routes via
+    // `not dport 53 lookup main suppress_prefixlength 0`.
     QJsonObject tun{
         {QStringLiteral("type"), QStringLiteral("tun")},
         {QStringLiteral("tag"), QStringLiteral("tun-in")},
         {QStringLiteral("mtu"), settings.validatedMtu()},
         {QStringLiteral("stack"), QStringLiteral("gvisor")},
         {QStringLiteral("auto_route"), true},
-        {QStringLiteral("strict_route"), false},
+        {QStringLiteral("strict_route"), true},
         {QStringLiteral("address"), addresses},
-        {QStringLiteral("route_exclude_address"), excluded},
     };
 #if !defined(Q_OS_MACOS)
     tun.insert(QStringLiteral("interface_name"), QString::fromLatin1(Constants::SingBoxTunInterfaceName));

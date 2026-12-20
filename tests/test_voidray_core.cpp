@@ -287,8 +287,8 @@ private slots:
                 foundSbTun = true;
                 QCOMPARE(in.value(QStringLiteral("stack")).toString(), QStringLiteral("gvisor"));
                 QCOMPARE(in.value(QStringLiteral("auto_route")).toBool(), true);
-                QCOMPARE(in.value(QStringLiteral("strict_route")).toBool(), false);
-                QVERIFY(in.value(QStringLiteral("route_exclude_address")).toArray().contains(QStringLiteral("127.0.0.0/8")));
+                QCOMPARE(in.value(QStringLiteral("strict_route")).toBool(), true);
+                QVERIFY(!in.contains(QStringLiteral("route_exclude_address")));
 #if !defined(Q_OS_MACOS)
                 QCOMPARE(in.value(QStringLiteral("interface_name")).toString(), QStringLiteral("voidray0"));
 #endif
