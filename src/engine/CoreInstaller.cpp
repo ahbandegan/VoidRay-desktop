@@ -11,6 +11,7 @@
 #include <QJsonObject>
 #include <QNetworkRequest>
 #include <QRegularExpression>
+#include <QSslError>
 #include <QStandardPaths>
 #include <QSysInfo>
 #include <QThread>
@@ -45,6 +46,34 @@ QString normalizeArch(const QString& cpuArch) {
         return QStringLiteral("386");
     }
     return a;
+}
+
+bool isRevocationUnavailableSslError(QSslError::SslError code) {
+    return code == QSslError::CertificateStatusUnknown
+        || code == QSslError::OcspInternalError
+        || code == QSslError::OcspTryLater
+        || code == QSslError::OcspNoResponseFound
+        || code == QSslError::OcspMalformedRequest
+        || code == QSslError::OcspMalformedResponse
+        || code == QSslError::OcspStatusUnknown;
+}
+
+void attachRevocationTolerantSslHandler(QNetworkReply* reply) {
+    if (!reply) return;
+    QObject::connect(reply, &QNetworkReply::sslErrors, reply, [reply](const QList<QSslError>& errors) {
+        QList<QSslError> ignorable;
+        for (const auto& e : errors) {
+            if (isRevocationUnavailableSslError(e.error())) {
+                ignorable.append(e);
+            }
+        }
+        if (!ignorable.isEmpty() && ignorable.size() == errors.size()) {
+            VoidRayLogger::instance().w(
+                QStringLiteral("CoreInstaller"),
+                QStringLiteral("Ignoring Windows revocation check unavailability while contacting GitHub"));
+            reply->ignoreSslErrors(ignorable);
+        }
+    });
 }
 
 bool copyReplacingFile(const QString& srcPath, const QString& dstPath, bool makeExecutable, QString* errorOut) {
@@ -203,10 +232,10 @@ bool CoreInstaller::extractArchiveSync(const QString& archivePath, const QString
         QProcess proc;
         proc.setProcessEnvironment(CoreProcessManager::cleanHostEnvironment());
         proc.start(program, args);
-        if (!proc.waitForStarted(3000)) {
+        if (!proc.waitForStarted(10000)) {
             return false;
         }
-        if (!proc.waitForFinished(60000)) {
+        if (!proc.waitForFinished(120000)) {
             proc.kill();
             proc.waitForFinished(1000);
             if (stderrOut) *stderrOut = QStringLiteral("Extraction timed out.");
@@ -237,15 +266,19 @@ bool CoreInstaller::extractArchiveSync(const QString& archivePath, const QString
 
     if (archivePath.endsWith(QStringLiteral(".zip"), Qt::CaseInsensitive)) {
 #if defined(Q_OS_WIN)
-        if (runTool(QStringLiteral("tar"), {QStringLiteral("-xf"), archivePath, QStringLiteral("-C"), destDir}, &lastErr)) {
+        const QString nativeArchive = QDir::toNativeSeparators(archivePath);
+        const QString nativeDest = QDir::toNativeSeparators(destDir);
+        if (runTool(QStringLiteral("tar.exe"), {QStringLiteral("-xf"), nativeArchive, QStringLiteral("-C"), nativeDest}, &lastErr)) {
             return true;
         }
         if (runTool(
-                QStringLiteral("powershell"),
-                {QStringLiteral("-NoProfile"), QStringLiteral("-Command"),
+                QStringLiteral("powershell.exe"),
+                {QStringLiteral("-NoProfile"),
+                 QStringLiteral("-ExecutionPolicy"), QStringLiteral("Bypass"),
+                 QStringLiteral("-Command"),
                  QStringLiteral("Expand-Archive -Force -LiteralPath '%1' -DestinationPath '%2'")
-                     .arg(QString(archivePath).replace(QLatin1Char('\''), QStringLiteral("''")),
-                          QString(destDir).replace(QLatin1Char('\''), QStringLiteral("''")))},
+                     .arg(QString(nativeArchive).replace(QLatin1Char('\''), QStringLiteral("''")),
+                          QString(nativeDest).replace(QLatin1Char('\''), QStringLiteral("''")))},
                 &lastErr)) {
             return true;
         }
@@ -399,6 +432,7 @@ void CoreInstaller::fetchReleaseMetadata(VpnEngineType engine) {
     req.setRawHeader("Accept", "application/vnd.github+json");
 
     m_activeReply = m_nam.get(req);
+    attachRevocationTolerantSslHandler(m_activeReply);
     connect(m_activeReply, &QNetworkReply::finished, this, [this, engine]() {
         QNetworkReply* reply = m_activeReply;
         m_activeReply = nullptr;
@@ -457,6 +491,7 @@ void CoreInstaller::downloadAsset(VpnEngineType engine, const CoreReleaseAsset& 
     req.setHeader(QNetworkRequest::UserAgentHeader, QStringLiteral("VoidRay/%1 (Desktop)").arg(QStringLiteral(VOIDRAY_APP_VERSION)));
 
     m_activeReply = m_nam.get(req);
+    attachRevocationTolerantSslHandler(m_activeReply);
 
     connect(m_activeReply, &QNetworkReply::readyRead, this, [this]() {
         if (m_cancelled || !m_activeReply || !m_downloadFile) return;

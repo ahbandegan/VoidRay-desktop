@@ -14,7 +14,11 @@ DecodedProfilesBatch SubscriptionDecoder::decode(
     const QString& subscriptionId,
     const QString& fallbackName) {
     DecodedProfilesBatch batch;
-    const QString trimmed = rawText.trimmed();
+    QString stripped = rawText;
+    while (stripped.startsWith(QChar(0xFEFF))) {
+        stripped.remove(0, 1);
+    }
+    const QString trimmed = stripped.trimmed();
     if (trimmed.isEmpty()) {
         batch.error = QStringLiteral("Import content is empty");
         return batch;
@@ -28,7 +32,11 @@ DecodedProfilesBatch SubscriptionDecoder::decode(
     if (!containsShareLink(trimmed)) {
         const auto decoded = Formatters::decodeBase64Tolerant(trimmed);
         if (decoded.has_value()) {
-            const QString decTrimmed = decoded->trimmed();
+            QString decStr = *decoded;
+            while (decStr.startsWith(QChar(0xFEFF))) {
+                decStr.remove(0, 1);
+            }
+            const QString decTrimmed = decStr.trimmed();
             if (decTrimmed.startsWith(QLatin1Char('{'))) {
                 return decodeRawJsonConfig(decTrimmed, targetEngine, subscriptionId, fallbackName);
             }

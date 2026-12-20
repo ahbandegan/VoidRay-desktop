@@ -10,6 +10,12 @@ Column {
     property bool multiline: false
     property int inputHeight: multiline ? 96 : 42
 
+    signal accepted()
+
+    function focusInput() {
+        input.forceActiveFocus()
+    }
+
     spacing: 4
 
     Text {
@@ -28,6 +34,13 @@ Column {
         color: StarRayTheme.surfaceContainer
         border.width: 1
         border.color: input.activeFocus ? StarRayTheme.primary : StarRayTheme.outlineVariant
+
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.IBeamCursor
+            onClicked: input.forceActiveFocus()
+            z: -1
+        }
 
         Flickable {
             anchors.fill: parent
@@ -50,9 +63,26 @@ Column {
                 font.pixelSize: 14
                 selectByMouse: true
 
+                Keys.onReturnPressed: function(event) {
+                    if (!root.multiline) {
+                        event.accepted = true
+                        root.accepted()
+                    } else {
+                        event.accepted = false
+                    }
+                }
+                Keys.onEnterPressed: function(event) {
+                    if (!root.multiline) {
+                        event.accepted = true
+                        root.accepted()
+                    } else {
+                        event.accepted = false
+                    }
+                }
+
                 Text {
                     anchors.fill: parent
-                    verticalAlignment: root.multiline ? Text.AlignTop : Text.AlignVCenter
+                    verticalAlignment: root.multiline ? TextEdit.AlignTop : TextEdit.AlignVCenter
                     text: root.placeholderText
                     color: StarRayTheme.textOnSurfaceVariant
                     font: input.font

@@ -792,16 +792,22 @@ Item {
     Popup {
         id: importUrlDialog
         modal: true
-        anchors.centerIn: parent
-        width: Math.min(root.width - 32, 420)
+        focus: true
+        anchors.centerIn: Overlay.overlay
+        width: Math.min((parent ? parent.width : 460) - 32, 420)
         padding: 20
+        Overlay.modal: Rectangle { color: "#B3050810" }
         background: Rectangle {
             color: StarRayTheme.surface
             radius: StarRayTheme.radiusLg
             border.width: 1
             border.color: StarRayTheme.outline
         }
-        onOpened: { importNameField.text = ""; importRawField.text = "" }
+        onOpened: {
+            importNameField.text = ""
+            importRawField.text = ""
+            importRawField.focusInput()
+        }
 
         Column {
             width: parent.width
@@ -886,17 +892,24 @@ Item {
     Popup {
         id: addSubDialog
         modal: true
-        anchors.centerIn: parent
-        width: Math.min(root.width - 32, 420)
+        focus: true
+        anchors.centerIn: Overlay.overlay
+        width: Math.min((parent ? parent.width : 460) - 32, 420)
         padding: 20
         property bool autoUpdate: true
+        Overlay.modal: Rectangle { color: "#B3050810" }
         background: Rectangle {
             color: StarRayTheme.surface
             radius: StarRayTheme.radiusLg
             border.width: 1
             border.color: StarRayTheme.outline
         }
-        onOpened: { subNameField.text = ""; subUrlField.text = ""; autoUpdate = true }
+        onOpened: {
+            subNameField.text = ""
+            subUrlField.text = ""
+            autoUpdate = true
+            subUrlField.focusInput()
+        }
 
         Column {
             width: parent.width
@@ -984,9 +997,11 @@ Item {
     Popup {
         id: editProfileDialog
         modal: true
-        anchors.centerIn: parent
-        width: Math.min(root.width - 32, 400)
+        focus: true
+        anchors.centerIn: Overlay.overlay
+        width: Math.min((parent ? parent.width : 460) - 32, 400)
         padding: 20
+        Overlay.modal: Rectangle { color: "#B3050810" }
         background: Rectangle {
             color: StarRayTheme.surface
             radius: StarRayTheme.radiusLg
@@ -1041,9 +1056,11 @@ Item {
     Popup {
         id: confirmDeleteDialog
         modal: true
-        anchors.centerIn: parent
-        width: Math.min(root.width - 32, 380)
+        focus: true
+        anchors.centerIn: Overlay.overlay
+        width: Math.min((parent ? parent.width : 460) - 32, 380)
         padding: 20
+        Overlay.modal: Rectangle { color: "#B3050810" }
         background: Rectangle {
             color: StarRayTheme.surface
             radius: StarRayTheme.radiusLg

@@ -1,9 +1,11 @@
 #include "data/SubscriptionFetcher.h"
 #include "core/Constants.h"
 #include "core/Formatters.h"
+#include "core/VoidRayLogger.h"
 
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QSslError>
 #include <QUrl>
 
 namespace VoidRay {
@@ -13,7 +15,11 @@ SubscriptionFetcher::SubscriptionFetcher(QObject* parent) : QObject(parent) {}
 void SubscriptionFetcher::fetch(
     const QString& subscriptionUrl,
     std::function<void(SubscriptionFetchResponse)> callback) {
-    const QString trimmedUrl = subscriptionUrl.trimmed();
+    QString trimmedUrl = subscriptionUrl;
+    if (trimmedUrl.startsWith(QChar(0xFEFF))) {
+        trimmedUrl.remove(0, 1);
+    }
+    trimmedUrl = trimmedUrl.trimmed();
     if (!trimmedUrl.startsWith(QStringLiteral("https://"), Qt::CaseInsensitive) &&
         !trimmedUrl.startsWith(QStringLiteral("http://"), Qt::CaseInsensitive)) {
         SubscriptionFetchResponse res;
@@ -29,6 +35,16 @@ void SubscriptionFetcher::fetch(
     req.setRawHeader("Accept", "*/*");
 
     QNetworkReply* reply = m_nam.get(req);
+    connect(reply, &QNetworkReply::sslErrors, this, [reply](const QList<QSslError>& errors) {
+        QStringList msgs;
+        for (const auto& e : errors) {
+            msgs.append(e.errorString());
+        }
+        VoidRayLogger::instance().w(
+            QStringLiteral("Subscription"),
+            QStringLiteral("Ignoring TLS warning while fetching subscription: %1").arg(msgs.join(QStringLiteral("; "))));
+        reply->ignoreSslErrors();
+    });
     connect(reply, &QNetworkReply::finished, this, [reply, cb = std::move(callback)]() {
         reply->deleteLater();
         SubscriptionFetchResponse res;
@@ -42,7 +58,10 @@ void SubscriptionFetcher::fetch(
             return;
         }
 
-        const QString body = QString::fromUtf8(reply->readAll());
+        QString body = QString::fromUtf8(reply->readAll());
+        if (body.startsWith(QChar(0xFEFF))) {
+            body.remove(0, 1);
+        }
         if (body.trimmed().isEmpty()) {
             res.error = QStringLiteral("Subscription response body is empty");
             cb(std::move(res));

@@ -86,11 +86,18 @@ bool VoidRayController::initialize() {
     m_settings = m_settingsStore.load();
     VoidRayLogger::instance().setMinLevel(m_settings.logLevel);
 
-    if (!m_db.initialize()) {
+    m_dbReady = m_db.initialize();
+    refreshCoreVersion();
+
+    if (!m_dbReady) {
+        VoidRayLogger::instance().e(
+            QStringLiteral("App"),
+            QStringLiteral("SQLite database failed to initialize; profiles cannot be saved"));
+        emit coreStatusChanged();
+        emit settingsChanged();
         return false;
     }
 
-    refreshCoreVersion();
     reloadAllData();
 
     VoidRayLogger::instance().i(
@@ -380,6 +387,13 @@ QString VoidRayController::routingMode() const { return routingModeToKey(m_setti
 QString VoidRayController::logLevel() const { return logLevelToKey(m_settings.logLevel); }
 QString VoidRayController::appVersionText() const { return QStringLiteral(VOIDRAY_APP_VERSION); }
 QString VoidRayController::osInfoText() const { return QStringLiteral("%1 (%2)").arg(QSysInfo::prettyProductName(), QSysInfo::currentCpuArchitecture()); }
+bool VoidRayController::isWindows() const {
+#ifdef Q_OS_WIN
+    return true;
+#else
+    return false;
+#endif
+}
 QVariantList VoidRayController::logs() const { return VoidRayLogger::instance().entriesVariantList(); }
 int VoidRayController::logCount() const { return VoidRayLogger::instance().count(); }
 
@@ -466,7 +480,7 @@ void VoidRayController::connectVpn() {
         return;
     }
 
-#ifdef Q_OS_LINUX
+#if defined(Q_OS_LINUX) || defined(Q_OS_WIN)
     if (m_settings.proxyMode == ProxyMode::Tun && !m_tunCapabilityGranted) {
         emit tunPermissionPromptRequested(false, QString(), true);
         return;
@@ -477,6 +491,10 @@ void VoidRayController::connectVpn() {
 }
 
 void VoidRayController::proceedConnectWithTun(const QString& sudoPassword) {
+#ifdef Q_OS_WIN
+    Q_UNUSED(sudoPassword);
+    grantTunPermission();
+#else
     std::optional<ServerProfile> selected;
     for (const auto& p : m_allProfiles) {
         if (p.isSelected) {
@@ -486,6 +504,7 @@ void VoidRayController::proceedConnectWithTun(const QString& sudoPassword) {
     }
     if (!selected.has_value()) return;
     m_engine.connectProfile(*selected, m_settings, sudoPassword);
+#endif
 }
 
 void VoidRayController::disconnectVpn() {
@@ -493,7 +512,16 @@ void VoidRayController::disconnectVpn() {
 }
 
 void VoidRayController::importSmart(const QString& rawText, const QString& fallbackName) {
-    const QString trimmed = rawText.trimmed();
+    if (!m_dbReady) {
+        emit toastMessage(QStringLiteral("Database unavailable — check Settings > Logs"));
+        return;
+    }
+
+    QString cleaned = rawText;
+    while (cleaned.startsWith(QChar(0xFEFF))) {
+        cleaned.remove(0, 1);
+    }
+    const QString trimmed = cleaned.trimmed();
     if (trimmed.isEmpty()) {
         emit toastMessage(QStringLiteral("Import content is empty"));
         return;
@@ -514,11 +542,16 @@ void VoidRayController::importSmart(const QString& rawText, const QString& fallb
     const DecodedProfilesBatch batch = SubscriptionDecoder::decode(
         trimmed, m_settings.selectedEngine, QString(), fallbackName.trimmed());
     if (!batch.ok) {
+        VoidRayLogger::instance().w(QStringLiteral("Import"), batch.error);
         emit toastMessage(batch.error);
         return;
     }
 
-    m_db.upsertProfiles(batch.profiles);
+    if (!m_db.upsertProfiles(batch.profiles)) {
+        VoidRayLogger::instance().e(QStringLiteral("Import"), QStringLiteral("Failed to write imported profiles to database"));
+        emit toastMessage(QStringLiteral("Failed to save imported profile(s) to database"));
+        return;
+    }
     VoidRayLogger::instance().i(QStringLiteral("Import"), QStringLiteral("Imported %1 profile(s)").arg(batch.profiles.size()));
     reloadAllData();
     emit toastMessage(batch.profiles.size() == 1
@@ -539,16 +572,32 @@ void VoidRayController::importFromFileUrl(const QUrl& fileUrl) {
     const QString path = fileUrl.isLocalFile() ? fileUrl.toLocalFile() : fileUrl.toString();
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) {
+        VoidRayLogger::instance().e(QStringLiteral("Import"), QStringLiteral("Unable to open file: %1").arg(path));
         emit toastMessage(QStringLiteral("Unable to open selected file"));
         return;
     }
-    const QString content = QString::fromUtf8(f.readAll());
+    QString content = QString::fromUtf8(f.readAll());
+    while (content.startsWith(QChar(0xFEFF))) {
+        content.remove(0, 1);
+    }
+    if (content.trimmed().isEmpty()) {
+        emit toastMessage(QStringLiteral("Selected file is empty"));
+        return;
+    }
     const QString baseName = QFileInfo(path).completeBaseName();
     importSmart(content, baseName);
 }
 
 void VoidRayController::addSubscription(const QString& name, const QString& url, bool autoUpdate) {
-    const QString trimmedUrl = url.trimmed();
+    if (!m_dbReady) {
+        emit toastMessage(QStringLiteral("Database unavailable — check Settings > Logs"));
+        return;
+    }
+    QString cleanedUrl = url;
+    while (cleanedUrl.startsWith(QChar(0xFEFF))) {
+        cleanedUrl.remove(0, 1);
+    }
+    const QString trimmedUrl = cleanedUrl.trimmed();
     if (!trimmedUrl.startsWith(QStringLiteral("http://"), Qt::CaseInsensitive) &&
         !trimmedUrl.startsWith(QStringLiteral("https://"), Qt::CaseInsensitive)) {
         emit toastMessage(QStringLiteral("Subscription URL must start with http:// or https://"));
@@ -620,9 +669,16 @@ void VoidRayController::fetchAndApplySubscription(const Subscription& sub, bool 
         }
         updated.profileCount = connectableCount > 0 ? connectableCount : batch.profiles.size();
 
-        m_db.upsertSubscription(updated);
-        m_db.deleteProfilesBySubscription(updated.id);
-        m_db.upsertProfiles(batch.profiles);
+        if (!m_db.upsertSubscription(updated) ||
+            !m_db.deleteProfilesBySubscription(updated.id) ||
+            !m_db.upsertProfiles(batch.profiles)) {
+            VoidRayLogger::instance().e(QStringLiteral("Subscription"), QStringLiteral("Failed to save synced subscription to database"));
+            rebuildProfileCaches();
+            emit busyChanged();
+            emit profilesChanged();
+            emit toastMessage(QStringLiteral("Failed to save subscription to database"));
+            return;
+        }
 
         VoidRayLogger::instance().i(
             QStringLiteral("Subscription"),

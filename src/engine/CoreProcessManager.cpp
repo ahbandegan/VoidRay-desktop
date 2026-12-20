@@ -11,6 +11,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QNetworkProxy>
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QRegularExpression>
@@ -18,9 +19,21 @@
 #include <QTcpServer>
 #include <QUrl>
 #include <algorithm>
+#include <string>
 
 #ifdef Q_OS_UNIX
 #include <unistd.h>
+#endif
+
+#ifdef Q_OS_WIN
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <shellapi.h>
 #endif
 
 namespace VoidRay {
@@ -99,6 +112,8 @@ QProcessEnvironment CoreProcessManager::cleanHostEnvironment() {
 }
 
 CoreProcessManager::CoreProcessManager(QObject* parent) : QObject(parent) {
+    // Local 127.0.0.1 API polling must never go through OS system proxy
+    m_nam.setProxy(QNetworkProxy::NoProxy);
     m_statsTimer.setInterval(Constants::StatsPollIntervalMs);
     connect(&m_statsTimer, &QTimer::timeout, this, &CoreProcessManager::pollStats);
 }
@@ -119,11 +134,16 @@ CoreProcessManager::~CoreProcessManager() {
             m_process->waitForFinished(2500);
         }
         if (m_process->state() != QProcess::NotRunning) {
+#ifdef Q_OS_WIN
+            m_process->kill();
+            m_process->waitForFinished(1000);
+#else
             m_process->terminate();
             if (!m_process->waitForFinished(1500)) {
                 m_process->kill();
                 m_process->waitForFinished(500);
             }
+#endif
         }
     }
     cleanupRuntimeConfig();
@@ -132,6 +152,16 @@ CoreProcessManager::~CoreProcessManager() {
 bool CoreProcessManager::isRunningAsRoot() {
 #ifdef Q_OS_UNIX
     return geteuid() == 0;
+#elif defined(Q_OS_WIN)
+    HANDLE token = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
+        return false;
+    }
+    TOKEN_ELEVATION elevation{};
+    DWORD size = 0;
+    const BOOL ok = GetTokenInformation(token, TokenElevation, &elevation, sizeof(elevation), &size);
+    CloseHandle(token);
+    return ok && elevation.TokenIsElevated != 0;
 #else
     return false;
 #endif
@@ -160,7 +190,7 @@ bool CoreProcessManager::hasTunCapability(VpnEngineType engine, const AppSetting
     }
     const QString out = QString::fromUtf8(p.readAllStandardOutput());
     return out.contains(QStringLiteral("cap_net_admin"), Qt::CaseInsensitive);
-#elif defined(Q_OS_MACOS)
+#elif defined(Q_OS_MACOS) || defined(Q_OS_WIN)
     Q_UNUSED(engine);
     Q_UNUSED(settings);
     return isRunningAsRoot();
@@ -261,6 +291,24 @@ void CoreProcessManager::grantTunCapabilityAsync(
         QStringLiteral("cap_net_admin,cap_net_bind_service,cap_net_raw=+ep"),
         canonical,
     });
+#elif defined(Q_OS_WIN)
+    Q_UNUSED(engine);
+    Q_UNUSED(settings);
+    if (isRunningAsRoot()) {
+        if (callback) callback(true, false, QStringLiteral("Running with Administrator privileges"));
+        return;
+    }
+    const QString exePath = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
+    const std::wstring wExe = exePath.toStdWString();
+    HINSTANCE res = ShellExecuteW(nullptr, L"runas", wExe.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    if (reinterpret_cast<INT_PTR>(res) > 32) {
+        VoidRayLogger::instance().i(QStringLiteral("TUN"), QStringLiteral("Relaunching VoidRay as Administrator for TUN Mode"));
+        if (callback) callback(true, false, QStringLiteral("Restarting VoidRay as Administrator..."));
+        QTimer::singleShot(150, qApp, &QCoreApplication::quit);
+    } else {
+        VoidRayLogger::instance().w(QStringLiteral("TUN"), QStringLiteral("Administrator elevation (UAC) was cancelled or blocked"));
+        if (callback) callback(false, false, QStringLiteral("Administrator permission was cancelled. Use Proxy Mode or run VoidRay as Administrator."));
+    }
 #else
     Q_UNUSED(engine);
     Q_UNUSED(settings);
@@ -806,11 +854,16 @@ void CoreProcessManager::disconnectVpn() {
             m_process->waitForFinished(3500);
         }
         if (m_process->state() != QProcess::NotRunning) {
+#ifdef Q_OS_WIN
+            m_process->kill();
+            m_process->waitForFinished(1500);
+#else
             m_process->terminate();
             if (!m_process->waitForFinished(2000)) {
                 m_process->kill();
                 m_process->waitForFinished(1000);
             }
+#endif
         }
     }
 

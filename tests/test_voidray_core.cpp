@@ -1,6 +1,7 @@
 #include <QtTest>
 
 #include "core/Formatters.h"
+#include "core/MaterialIconRenderer.h"
 #include "core/Models.h"
 #include "core/VoidRayLogger.h"
 #include "data/DatabaseManager.h"
@@ -340,6 +341,37 @@ private slots:
         }
         QVERIFY(foundDnsOut);
         QCOMPARE(markedCount, 2);
+    }
+
+    void testMaterialIconRendererAllIcons() {
+        const QStringList icons = MaterialIconRenderer::allIconNames();
+        QVERIFY(icons.size() >= 49);
+        for (const QString& name : icons) {
+            const QImage img = MaterialIconRenderer::render(name, QColor(QStringLiteral("#06D6F0")), 32);
+            QVERIFY2(!img.isNull(), qPrintable(QStringLiteral("Null image for icon: %1").arg(name)));
+            QCOMPARE(img.width(), 32);
+            QCOMPARE(img.height(), 32);
+            bool hasVisiblePixel = false;
+            for (int y = 0; y < img.height() && !hasVisiblePixel; ++y) {
+                const QRgb* row = reinterpret_cast<const QRgb*>(img.constScanLine(y));
+                for (int x = 0; x < img.width(); ++x) {
+                    if (qAlpha(row[x]) > 0) {
+                        hasVisiblePixel = true;
+                        break;
+                    }
+                }
+            }
+            QVERIFY2(hasVisiblePixel, qPrintable(QStringLiteral("Rendered blank image for icon: %1").arg(name)));
+        }
+    }
+
+    void testUtf8BomImportDecoding() {
+        const QString bomVless = QString(QChar(0xFEFF)) + QStringLiteral(
+            "vless://11111111-2222-3333-4444-555555555555@de.example.com:443?security=tls&sni=de.example.com#BOM%20Node\r\n");
+        const auto batch = SubscriptionDecoder::decode(bomVless, VpnEngineType::SingBox);
+        QVERIFY2(batch.ok, qPrintable(batch.error));
+        QCOMPARE(batch.profiles.size(), 1);
+        QCOMPARE(batch.profiles.first().name, QStringLiteral("BOM Node"));
     }
 };
 

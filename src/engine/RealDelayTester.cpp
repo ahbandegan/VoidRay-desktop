@@ -164,11 +164,16 @@ void RealDelayTester::testBatch(
                         }
                     }
 
+#ifdef Q_OS_WIN
+                    proc.kill();
+                    proc.waitForFinished(500);
+#else
                     proc.terminate();
                     if (!proc.waitForFinished(1000)) {
                         proc.kill();
                         proc.waitForFinished(500);
                     }
+#endif
                 } else {
                     for (const auto& p : chunk) {
                         const qint64 latency = runTcpPing(p.serverAddress, p.serverPort, Constants::DefaultPingTimeoutMs);

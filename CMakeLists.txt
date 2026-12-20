@@ -35,6 +35,8 @@ set(VOIDRAY_CORE_SOURCES
     src/core/Models.cpp
     src/core/Formatters.h
     src/core/Formatters.cpp
+    src/core/MaterialIconRenderer.h
+    src/core/MaterialIconRenderer.cpp
     src/core/VoidRayLogger.h
     src/core/VoidRayLogger.cpp
     src/data/DatabaseManager.h
@@ -72,10 +74,11 @@ target_link_libraries(voidray_core PUBLIC
     Qt6::Gui
     Qt6::Network
     Qt6::Sql
+    Qt6::Svg
 )
 
 if(WIN32)
-    target_link_libraries(voidray_core PUBLIC wininet)
+    target_link_libraries(voidray_core PUBLIC wininet shell32 advapi32)
 endif()
 
 target_compile_definitions(voidray_core PUBLIC
@@ -89,6 +92,7 @@ endif()
 
 qt_add_executable(voidray
     src/main.cpp
+    src/MaterialIconProvider.h
     src/TrayManager.h
     src/TrayManager.cpp
     resources/resources.qrc

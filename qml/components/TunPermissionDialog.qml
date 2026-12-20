@@ -85,7 +85,9 @@ Popup {
 
                 Text {
                     width: parent.width
-                    text: dialog.passwordMode ? "Administrator Password" : "Root Permission for TUN Mode"
+                    text: dialog.passwordMode
+                        ? "Administrator Password"
+                        : (voidRay.isWindows ? "Administrator Permission for TUN" : "Root Permission for TUN Mode")
                     font.family: StarRayTheme.fontDisplay
                     font.pixelSize: 20
                     font.weight: Font.DemiBold
@@ -95,9 +97,11 @@ Popup {
 
                 Text {
                     width: parent.width
-                    text: voidRay.selectedEngine === "sing-box"
-                        ? "One-time CAP_NET_ADMIN grant for sing-box"
-                        : "System routing privilege for Xray TUN"
+                    text: voidRay.isWindows
+                        ? "Windows requires Administrator rights to create a TUN adapter"
+                        : (voidRay.selectedEngine === "sing-box"
+                            ? "One-time CAP_NET_ADMIN grant for sing-box"
+                            : "System routing privilege for Xray TUN")
                     font.family: StarRayTheme.fontSans
                     font.pixelSize: 12
                     color: StarRayTheme.textOnSurfaceVariant
@@ -109,6 +113,9 @@ Popup {
         Text {
             width: parent.width
             text: {
+                if (voidRay.isWindows) {
+                    return "TUN Mode routes all system applications through a virtual Wintun VPN interface. Restart VoidRay as Administrator to enable TUN Mode, or switch to Proxy Mode (no admin rights required)."
+                }
                 if (dialog.passwordMode) {
                     return "Enter your system administrator (sudo) password to authorize TUN Mode. Your password is sent directly to sudo and is never saved or logged."
                 }
@@ -210,7 +217,9 @@ Popup {
                     anchors.centerIn: parent
                     text: dialog.busy
                         ? "Authorizing..."
-                        : (dialog.passwordMode ? "Authorize & Enable TUN" : "Allow & Request Root Permission")
+                        : (voidRay.isWindows
+                            ? "Restart as Administrator"
+                            : (dialog.passwordMode ? "Authorize & Enable TUN" : "Allow & Request Root Permission"))
                     font.family: StarRayTheme.fontSans
                     font.pixelSize: 14
                     font.weight: Font.DemiBold

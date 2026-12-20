@@ -1,3 +1,4 @@
+#include "MaterialIconProvider.h"
 #include "TrayManager.h"
 #include "controller/VoidRayController.h"
 #include "core/Constants.h"
@@ -5,6 +6,7 @@
 #include <QApplication>
 #include <QFontDatabase>
 #include <QIcon>
+#include <QNetworkProxyFactory>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickStyle>
@@ -16,6 +18,9 @@ int main(int argc, char* argv[]) {
     app.setOrganizationName(QString::fromLatin1(VoidRay::Constants::OrganizationName));
     app.setApplicationVersion(QStringLiteral(VOIDRAY_APP_VERSION));
     app.setWindowIcon(QIcon(QStringLiteral(":/voidray/icons/voidray.png")));
+
+    // Respect OS system proxy for outbound HTTPS (subscriptions, GitHub core downloads)
+    QNetworkProxyFactory::setUseSystemConfiguration(true);
 
     // Load StarRay Dark System bundled fonts (matching Android)
     const QStringList fontResources = {
@@ -38,6 +43,7 @@ int main(int argc, char* argv[]) {
     controller.initialize();
 
     QQmlApplicationEngine engine;
+    engine.addImageProvider(QStringLiteral("voidray-icon"), new VoidRay::MaterialIconProvider());
     engine.rootContext()->setContextProperty(QStringLiteral("voidRay"), &controller);
 
     QObject::connect(

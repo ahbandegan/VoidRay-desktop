@@ -266,6 +266,9 @@ Flickable {
                             if (voidRay.tunCapabilityGranted) {
                                 return "System-wide VPN tunnel • All apps routed"
                             }
+                            if (voidRay.isWindows) {
+                                return "System-wide VPN tunnel • Administrator rights required"
+                            }
                             return voidRay.selectedEngine === "sing-box"
                                 ? "System-wide VPN tunnel • One-time admin permission on connect"
                                 : "System-wide VPN tunnel • Admin password required on connect"

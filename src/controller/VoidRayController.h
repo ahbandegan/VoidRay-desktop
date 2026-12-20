@@ -93,6 +93,7 @@ class VoidRayController : public QObject {
     Q_PROPERTY(QString coreInstallError READ coreInstallError NOTIFY coreInstallChanged)
     Q_PROPERTY(QString appVersionText READ appVersionText CONSTANT)
     Q_PROPERTY(QString osInfoText READ osInfoText CONSTANT)
+    Q_PROPERTY(bool isWindows READ isWindows CONSTANT)
     Q_PROPERTY(QVariantList logs READ logs NOTIFY logsChanged)
     Q_PROPERTY(int logCount READ logCount NOTIFY logsChanged)
 
@@ -173,6 +174,7 @@ public:
     QString coreInstallError() const { return m_coreInstaller.lastError(); }
     QString appVersionText() const;
     QString osInfoText() const;
+    bool isWindows() const;
     QVariantList logs() const;
     int logCount() const;
 
@@ -304,6 +306,7 @@ private:
     QString m_singBoxVersionText;
     QString m_xrayVersionText;
     bool m_tunCapabilityGranted = false;
+    bool m_dbReady = false;
 };
 
 } // namespace VoidRay
