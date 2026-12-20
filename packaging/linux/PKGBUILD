@@ -1,0 +1,35 @@
+# Maintainer: VoidRay Team
+pkgname=voidray
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Privacy-focused multi-protocol VPN desktop client supporting sing-box and Xray-core"
+arch=('x86_64')
+url="https://github.com/amirhesambandegan/VoidRay"
+license=('MIT')
+depends=(
+    'qt6-base'
+    'qt6-declarative'
+    'qt6-svg'
+    'qt6-wayland'
+)
+optdepends=(
+    'sing-box: sing-box VPN core engine'
+    'xray: Xray-core VPN engine'
+)
+makedepends=(
+    'cmake'
+    'ninja'
+)
+
+build() {
+    local src_root="${VOIDRAY_DESKTOP_SRC:-${startdir}/../..}"
+    cmake -S "${src_root}" -B "${srcdir}/build" -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_INSTALL_PREFIX=/usr \
+        -DVOIDRAY_BUNDLE_QT=OFF
+    cmake --build "${srcdir}/build" --target voidray
+}
+
+package() {
+    DESTDIR="${pkgdir}" cmake --install "${srcdir}/build"
+}

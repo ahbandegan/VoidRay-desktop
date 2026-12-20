@@ -1,0 +1,13 @@
+<RCC>
+    <qresource prefix="/voidray">
+        <file>fonts/afacad_flux_bold.ttf</file>
+        <file>fonts/afacad_flux_semibold.ttf</file>
+        <file>fonts/instrument_sans_bold.ttf</file>
+        <file>fonts/instrument_sans_medium.ttf</file>
+        <file>fonts/instrument_sans_regular.ttf</file>
+        <file>fonts/instrument_sans_semibold.ttf</file>
+        <file>fonts/spline_sans_mono_medium.ttf</file>
+        <file>fonts/spline_sans_mono_semibold.ttf</file>
+        <file>icons/voidray.png</file>
+    </qresource>
+</RCC>

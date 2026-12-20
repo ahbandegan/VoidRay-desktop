@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=VoidRay
+GenericName=Multi-Protocol VPN Client
+Comment=Privacy-focused multi-protocol VPN client supporting sing-box and Xray-core
+Exec=voidray
+Icon=voidray
+Terminal=false
+Categories=Network;
+Keywords=vpn;proxy;vless;vmess;trojan;shadowsocks;sing-box;xray;wireguard;
+StartupWMClass=voidray
