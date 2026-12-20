@@ -6,12 +6,21 @@
 #include <QStandardPaths>
 
 #ifdef Q_OS_WIN
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <wininet.h>
 #include <QSettings>
 #endif
 
 namespace VoidRay {
 
 namespace {
+#if defined(Q_OS_LINUX) || defined(Q_OS_MACOS)
 void runHostCommand(const QString& program, const QStringList& args) {
     QProcess p;
     p.setProcessEnvironment(CoreProcessManager::cleanHostEnvironment());
@@ -20,6 +29,14 @@ void runHostCommand(const QString& program, const QStringList& args) {
         p.kill();
     }
 }
+#endif
+
+#if defined(Q_OS_WIN)
+void notifyWindowsProxyChanged() {
+    InternetSetOptionW(nullptr, INTERNET_OPTION_SETTINGS_CHANGED, nullptr, 0);
+    InternetSetOptionW(nullptr, INTERNET_OPTION_REFRESH, nullptr, 0);
+}
+#endif
 } // namespace
 
 SystemProxyManager::~SystemProxyManager() {
@@ -61,6 +78,7 @@ bool SystemProxyManager::enable(const QString& host, int httpPort, int socksPort
     reg.setValue(QStringLiteral("ProxyServer"), QStringLiteral("%1:%2").arg(host).arg(httpPort));
     reg.setValue(QStringLiteral("ProxyOverride"), QStringLiteral("localhost;127.*;10.*;172.16.*;192.168.*;<local>"));
     reg.sync();
+    notifyWindowsProxyChanged();
     applied = true;
 #elif defined(Q_OS_MACOS)
     runHostCommand(QStringLiteral("networksetup"), {QStringLiteral("-setwebproxy"), QStringLiteral("Wi-Fi"), host, QString::number(httpPort)});
@@ -95,6 +113,7 @@ void SystemProxyManager::disable() {
     QSettings reg(QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings"), QSettings::NativeFormat);
     reg.setValue(QStringLiteral("ProxyEnable"), 0);
     reg.sync();
+    notifyWindowsProxyChanged();
 #elif defined(Q_OS_MACOS)
     runHostCommand(QStringLiteral("networksetup"), {QStringLiteral("-setwebproxystate"), QStringLiteral("Wi-Fi"), QStringLiteral("off")});
     runHostCommand(QStringLiteral("networksetup"), {QStringLiteral("-setsecurewebproxystate"), QStringLiteral("Wi-Fi"), QStringLiteral("off")});

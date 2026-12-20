@@ -6,6 +6,10 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+if(MSVC)
+    add_compile_options(/utf-8)
+endif()
+
 set(CMAKE_AUTOMOC ON)
 set(CMAKE_AUTORCC ON)
 
@@ -70,15 +74,25 @@ target_link_libraries(voidray_core PUBLIC
     Qt6::Sql
 )
 
+if(WIN32)
+    target_link_libraries(voidray_core PUBLIC wininet)
+endif()
+
 target_compile_definitions(voidray_core PUBLIC
     VOIDRAY_APP_VERSION="${PROJECT_VERSION}"
 )
+
+set(VOIDRAY_PLATFORM_SOURCES)
+if(WIN32)
+    list(APPEND VOIDRAY_PLATFORM_SOURCES packaging/windows/voidray.rc)
+endif()
 
 qt_add_executable(voidray
     src/main.cpp
     src/TrayManager.h
     src/TrayManager.cpp
     resources/resources.qrc
+    ${VOIDRAY_PLATFORM_SOURCES}
 )
 
 set_source_files_properties(qml/theme/StarRayTheme.qml PROPERTIES
@@ -132,9 +146,15 @@ set_target_properties(voidray PROPERTIES
 include(GNUInstallDirs)
 option(VOIDRAY_BUNDLE_QT "Bundle Qt runtime libraries and QML plugins during cmake --install" OFF)
 
+if(WIN32)
+    set(VOIDRAY_RUNTIME_DEST ".")
+else()
+    set(VOIDRAY_RUNTIME_DEST "${CMAKE_INSTALL_BINDIR}")
+endif()
+
 install(TARGETS voidray
     BUNDLE DESTINATION .
-    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    RUNTIME DESTINATION ${VOIDRAY_RUNTIME_DEST}
 )
 
 if(UNIX AND NOT APPLE)
