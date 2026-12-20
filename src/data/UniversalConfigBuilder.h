@@ -68,10 +68,13 @@ private:
     static QJsonObject buildXraySocksInbound(const AppSettings& settings);
     static QJsonObject buildXrayHttpInbound(const AppSettings& settings);
     static QJsonObject buildXrayTunInbound(const AppSettings& settings);
-    static QJsonObject buildXrayDns(const AppSettings& settings);
-    static QJsonObject buildXrayRouting(const AppSettings& settings, bool hasApi);
+    static QJsonObject buildXrayDns(const AppSettings& settings, const QString& proxyServerHost = {}, const QString& bootstrapDnsIp = {});
+    static QJsonObject buildXrayRouting(const AppSettings& settings, bool hasApi, const QString& bootstrapDnsIp = {});
     static std::optional<QJsonObject> buildXrayOutbound(const ProxyOutbound& o);
     static QJsonObject buildXrayStreamSettings(const ProxyOutbound& o);
+
+    static QString detectBootstrapDnsIp(const AppSettings& settings);
+    static bool isIpLiteral(const QString& host);
 
     static QString toSingBoxLogLevel(LogLevelPreference level);
     static QString toXrayLogLevel(LogLevelPreference level);

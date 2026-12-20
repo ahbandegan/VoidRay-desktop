@@ -25,6 +25,8 @@ inline constexpr const char* SingBoxTunIpv6 = "fdfe:dcba:9876::1/126";
 
 inline constexpr const char* XrayTunInterfaceName = "xray0";
 inline constexpr int XrayTunFwMark = 255;
+// Dedicated iproute2 table for Xray TUN policy routing (never use 255/254/253: local/main/default)
+inline constexpr int XrayTunRouteTable = 205;
 
 inline constexpr const char* DefaultDnsPrimary = "1.1.1.1";
 inline constexpr const char* DefaultDnsSecondary = "8.8.8.8";

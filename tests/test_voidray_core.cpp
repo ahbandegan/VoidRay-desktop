@@ -285,8 +285,10 @@ private slots:
             const QJsonObject in = v.toObject();
             if (in.value(QStringLiteral("type")).toString() == QStringLiteral("tun")) {
                 foundSbTun = true;
+                QCOMPARE(in.value(QStringLiteral("stack")).toString(), QStringLiteral("gvisor"));
                 QCOMPARE(in.value(QStringLiteral("auto_route")).toBool(), true);
-                QCOMPARE(in.value(QStringLiteral("strict_route")).toBool(), true);
+                QCOMPARE(in.value(QStringLiteral("strict_route")).toBool(), false);
+                QVERIFY(in.value(QStringLiteral("route_exclude_address")).toArray().contains(QStringLiteral("127.0.0.0/8")));
 #if !defined(Q_OS_MACOS)
                 QCOMPARE(in.value(QStringLiteral("interface_name")).toString(), QStringLiteral("voidray0"));
 #endif
@@ -294,7 +296,19 @@ private slots:
         }
         QVERIFY(foundSbTun);
 
-        // Xray TUN config with fwmark loop prevention
+        // Verify sing-box TUN bootstrap DNS uses direct UDP (avoids local resolver deadlock)
+        bool foundUdpLocalDns = false;
+        for (const auto& v : sbObj.value(QStringLiteral("dns")).toObject().value(QStringLiteral("servers")).toArray()) {
+            const QJsonObject srv = v.toObject();
+            if (srv.value(QStringLiteral("tag")).toString() == QStringLiteral("local-dns")) {
+                QCOMPARE(srv.value(QStringLiteral("type")).toString(), QStringLiteral("udp"));
+                QVERIFY(!srv.value(QStringLiteral("server")).toString().isEmpty());
+                foundUdpLocalDns = true;
+            }
+        }
+        QVERIFY(foundUdpLocalDns);
+
+        // Xray TUN config with fwmark loop prevention and DNS hijacking
         const auto xr = UniversalConfigBuilder::buildXrayJson(p, s, 10085);
         QVERIFY2(xr.ok, qPrintable(xr.error));
         const QJsonObject xrObj = QJsonDocument::fromJson(xr.json.toUtf8()).object();
@@ -306,12 +320,17 @@ private slots:
             }
         }
         QVERIFY(foundXrTun);
+        QCOMPARE(xrObj.value(QStringLiteral("dns")).toObject().value(QStringLiteral("tag")).toString(), QStringLiteral("dns-internal"));
 
         const QJsonArray xrOutbounds = xrObj.value(QStringLiteral("outbounds")).toArray();
         int markedCount = 0;
+        bool foundDnsOut = false;
         for (const auto& v : xrOutbounds) {
             const QJsonObject ob = v.toObject();
-            if (ob.value(QStringLiteral("protocol")).toString() != QStringLiteral("blackhole")) {
+            const QString proto = ob.value(QStringLiteral("protocol")).toString();
+            if (proto == QStringLiteral("dns")) {
+                foundDnsOut = true;
+            } else if (proto != QStringLiteral("blackhole")) {
                 const int mark = ob.value(QStringLiteral("streamSettings")).toObject()
                     .value(QStringLiteral("sockopt")).toObject()
                     .value(QStringLiteral("mark")).toInt(0);
@@ -319,6 +338,7 @@ private slots:
                 markedCount++;
             }
         }
+        QVERIFY(foundDnsOut);
         QCOMPARE(markedCount, 2);
     }
 };

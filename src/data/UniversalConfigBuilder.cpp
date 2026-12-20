@@ -2,9 +2,12 @@
 #include "core/Constants.h"
 #include "data/ShareLinkParser.h"
 
+#include <QFile>
+#include <QHostAddress>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSet>
+#include <QTextStream>
 
 namespace VoidRay {
 
@@ -186,20 +189,77 @@ QJsonObject UniversalConfigBuilder::buildSingBoxMixedInbound(const AppSettings& 
     };
 }
 
+bool UniversalConfigBuilder::isIpLiteral(const QString& host) {
+    QString h = host.trimmed();
+    if (h.startsWith(QLatin1Char('[')) && h.endsWith(QLatin1Char(']'))) {
+        h = h.mid(1, h.size() - 2);
+    }
+    return !QHostAddress(h).isNull();
+}
+
+QString UniversalConfigBuilder::detectBootstrapDnsIp(const AppSettings& settings) {
+    const QString primaryDns = !settings.dnsPrimary.trimmed().isEmpty()
+        ? settings.dnsPrimary.trimmed()
+        : QString::fromLatin1(Constants::DefaultDnsPrimary);
+
+#ifdef Q_OS_LINUX
+    QFile resolv(QStringLiteral("/etc/resolv.conf"));
+    if (resolv.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        QTextStream in(&resolv);
+        while (!in.atEnd()) {
+            const QString line = in.readLine().section(QLatin1Char('#'), 0, 0).trimmed();
+            if (!line.startsWith(QStringLiteral("nameserver"))) continue;
+            const QStringList parts = line.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+            if (parts.size() < 2) continue;
+            const QString candidate = parts.at(1).trimmed();
+            const QHostAddress addr(candidate);
+            if (addr.protocol() == QAbstractSocket::IPv4Protocol &&
+                !addr.isNull() &&
+                !addr.isLoopback() &&
+                !candidate.startsWith(QStringLiteral("172.19.0."))) {
+                return candidate;
+            }
+        }
+    }
+#endif
+
+    const QString secondaryDns = !settings.dnsSecondary.trimmed().isEmpty()
+        ? settings.dnsSecondary.trimmed()
+        : QString::fromLatin1(Constants::DefaultDnsSecondary);
+    if (QHostAddress(secondaryDns).protocol() == QAbstractSocket::IPv4Protocol && secondaryDns != primaryDns) {
+        return secondaryDns;
+    }
+    return primaryDns == QStringLiteral("8.8.8.8")
+        ? QStringLiteral("1.1.1.1")
+        : QStringLiteral("8.8.8.8");
+}
+
 QJsonObject UniversalConfigBuilder::buildSingBoxTunInbound(const AppSettings& settings) {
     QJsonArray addresses;
     addresses.append(QString::fromLatin1(Constants::SingBoxTunIpv4));
     if (settings.ipv6Enabled) {
         addresses.append(QString::fromLatin1(Constants::SingBoxTunIpv6));
     }
+    QJsonArray excluded{
+        QStringLiteral("127.0.0.0/8"),
+        QStringLiteral("169.254.0.0/16"),
+        QStringLiteral("224.0.0.0/4"),
+        QStringLiteral("255.255.255.255/32"),
+    };
+    if (settings.ipv6Enabled) {
+        excluded.append(QStringLiteral("::1/128"));
+        excluded.append(QStringLiteral("fe80::/10"));
+        excluded.append(QStringLiteral("ff00::/8"));
+    }
     QJsonObject tun{
         {QStringLiteral("type"), QStringLiteral("tun")},
         {QStringLiteral("tag"), QStringLiteral("tun-in")},
         {QStringLiteral("mtu"), settings.validatedMtu()},
-        {QStringLiteral("stack"), QStringLiteral("mixed")},
+        {QStringLiteral("stack"), QStringLiteral("gvisor")},
         {QStringLiteral("auto_route"), true},
-        {QStringLiteral("strict_route"), true},
+        {QStringLiteral("strict_route"), false},
         {QStringLiteral("address"), addresses},
+        {QStringLiteral("route_exclude_address"), excluded},
     };
 #if !defined(Q_OS_MACOS)
     tun.insert(QStringLiteral("interface_name"), QString::fromLatin1(Constants::SingBoxTunInterfaceName));
@@ -219,11 +279,26 @@ QJsonObject UniversalConfigBuilder::buildSingBoxDns(const AppSettings& settings)
         {QStringLiteral("server"), primaryDns},
         {QStringLiteral("detour"), QStringLiteral("proxy")},
     });
-    servers.append(QJsonObject{
-        {QStringLiteral("tag"), QStringLiteral("local-dns")},
-        {QStringLiteral("type"), QStringLiteral("local")},
-    });
+    if (settings.proxyMode == ProxyMode::Tun) {
+        // Use direct UDP transport so sing-box binds via auto_detect_interface (prevents TUN DNS deadlock)
+        servers.append(QJsonObject{
+            {QStringLiteral("tag"), QStringLiteral("local-dns")},
+            {QStringLiteral("type"), QStringLiteral("udp")},
+            {QStringLiteral("server"), detectBootstrapDnsIp(settings)},
+        });
+    } else {
+        servers.append(QJsonObject{
+            {QStringLiteral("tag"), QStringLiteral("local-dns")},
+            {QStringLiteral("type"), QStringLiteral("local")},
+        });
+    }
     QJsonArray rules;
+    if (settings.routingMode == RoutingMode::BypassLanAndLocalDomains) {
+        rules.append(QJsonObject{
+            {QStringLiteral("domain_suffix"), QJsonArray{QStringLiteral(".local"), QStringLiteral(".lan"), QStringLiteral(".home.arpa")}},
+            {QStringLiteral("server"), QStringLiteral("local-dns")},
+        });
+    }
     if (settings.enableFakeDns) {
         QJsonObject fakeip{
             {QStringLiteral("tag"), QStringLiteral("fakeip-dns")},
@@ -248,7 +323,6 @@ QJsonObject UniversalConfigBuilder::buildSingBoxDns(const AppSettings& settings)
         {QStringLiteral("rules"), rules},
         {QStringLiteral("final"), QStringLiteral("remote-dns")},
         {QStringLiteral("strategy"), settings.ipv6Enabled ? QStringLiteral("prefer_ipv4") : QStringLiteral("ipv4_only")},
-        {QStringLiteral("independent_cache"), true},
     };
 }
 
@@ -577,7 +651,11 @@ ConfigBuildResult UniversalConfigBuilder::buildXrayJson(
             {QStringLiteral("statsOutboundDownlink"), true},
         }},
     });
-    root.insert(QStringLiteral("dns"), buildXrayDns(settings));
+    const QString proxyServerHost = parsed.outbound.server.trimmed();
+    const QString bootstrapDnsIp = settings.proxyMode == ProxyMode::Tun
+        ? detectBootstrapDnsIp(settings)
+        : QString();
+    root.insert(QStringLiteral("dns"), buildXrayDns(settings, proxyServerHost, bootstrapDnsIp));
 
     QJsonArray inbounds;
     inbounds.append(buildXraySocksInbound(settings));
@@ -626,6 +704,12 @@ ConfigBuildResult UniversalConfigBuilder::buildXrayJson(
             {QStringLiteral("sockopt"), QJsonObject{{QStringLiteral("domainStrategy"), QStringLiteral("UseIP")}}},
         }},
     }));
+    if (settings.proxyMode == ProxyMode::Tun) {
+        outbounds.append(QJsonObject{
+            {QStringLiteral("tag"), QStringLiteral("dns-out")},
+            {QStringLiteral("protocol"), QStringLiteral("dns")},
+        });
+    }
     outbounds.append(QJsonObject{
         {QStringLiteral("tag"), QStringLiteral("block")},
         {QStringLiteral("protocol"), QStringLiteral("blackhole")},
@@ -634,7 +718,7 @@ ConfigBuildResult UniversalConfigBuilder::buildXrayJson(
         }},
     });
     root.insert(QStringLiteral("outbounds"), outbounds);
-    root.insert(QStringLiteral("routing"), buildXrayRouting(settings, hasApi));
+    root.insert(QStringLiteral("routing"), buildXrayRouting(settings, hasApi, bootstrapDnsIp));
 
     return ConfigBuildResult::success(
         QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Indented)),
@@ -753,7 +837,10 @@ QJsonObject UniversalConfigBuilder::buildXrayTunInbound(const AppSettings& setti
     };
 }
 
-QJsonObject UniversalConfigBuilder::buildXrayDns(const AppSettings& settings) {
+QJsonObject UniversalConfigBuilder::buildXrayDns(
+    const AppSettings& settings,
+    const QString& proxyServerHost,
+    const QString& bootstrapDnsIp) {
     const QString primary = !settings.dnsPrimary.trimmed().isEmpty()
         ? settings.dnsPrimary.trimmed()
         : QString::fromLatin1(Constants::DefaultDnsPrimary);
@@ -761,23 +848,67 @@ QJsonObject UniversalConfigBuilder::buildXrayDns(const AppSettings& settings) {
         ? settings.dnsSecondary.trimmed()
         : QString::fromLatin1(Constants::DefaultDnsSecondary);
 
-    QJsonArray servers{primary};
-    if (secondary != primary) servers.append(secondary);
-    servers.append(QStringLiteral("localhost"));
+    QJsonArray servers;
+    if (settings.proxyMode == ProxyMode::Tun) {
+        if (!proxyServerHost.isEmpty() && !isIpLiteral(proxyServerHost) && !bootstrapDnsIp.isEmpty()) {
+            servers.append(QJsonObject{
+                {QStringLiteral("address"), bootstrapDnsIp},
+                {QStringLiteral("domains"), QJsonArray{QStringLiteral("full:%1").arg(proxyServerHost)}},
+                {QStringLiteral("skipFallback"), true},
+            });
+        }
+        auto toTcpDns = [](const QString& addr) -> QString {
+            if (addr.contains(QStringLiteral("://"))) return addr;
+            return QStringLiteral("tcp://%1").arg(addr);
+        };
+        servers.append(toTcpDns(primary));
+        if (secondary != primary && secondary != bootstrapDnsIp) {
+            servers.append(toTcpDns(secondary));
+        }
+    } else {
+        servers.append(primary);
+        if (secondary != primary) servers.append(secondary);
+        servers.append(QStringLiteral("localhost"));
+    }
 
     return QJsonObject{
+        {QStringLiteral("tag"), QStringLiteral("dns-internal")},
         {QStringLiteral("servers"), servers},
         {QStringLiteral("queryStrategy"), settings.ipv6Enabled ? QStringLiteral("UseIP") : QStringLiteral("UseIPv4")},
     };
 }
 
-QJsonObject UniversalConfigBuilder::buildXrayRouting(const AppSettings& settings, bool hasApi) {
+QJsonObject UniversalConfigBuilder::buildXrayRouting(
+    const AppSettings& settings,
+    bool hasApi,
+    const QString& bootstrapDnsIp) {
     QJsonArray rules;
     if (hasApi) {
         rules.append(QJsonObject{
             {QStringLiteral("type"), QStringLiteral("field")},
             {QStringLiteral("inboundTag"), QJsonArray{QStringLiteral("api-in")}},
             {QStringLiteral("outboundTag"), QStringLiteral("api")},
+        });
+    }
+    if (settings.proxyMode == ProxyMode::Tun) {
+        rules.append(QJsonObject{
+            {QStringLiteral("type"), QStringLiteral("field")},
+            {QStringLiteral("inboundTag"), QJsonArray{QStringLiteral("tun-in")}},
+            {QStringLiteral("port"), 53},
+            {QStringLiteral("outboundTag"), QStringLiteral("dns-out")},
+        });
+        if (!bootstrapDnsIp.isEmpty()) {
+            rules.append(QJsonObject{
+                {QStringLiteral("type"), QStringLiteral("field")},
+                {QStringLiteral("inboundTag"), QJsonArray{QStringLiteral("dns-internal")}},
+                {QStringLiteral("ip"), QJsonArray{bootstrapDnsIp}},
+                {QStringLiteral("outboundTag"), QStringLiteral("direct")},
+            });
+        }
+        rules.append(QJsonObject{
+            {QStringLiteral("type"), QStringLiteral("field")},
+            {QStringLiteral("inboundTag"), QJsonArray{QStringLiteral("dns-internal")}},
+            {QStringLiteral("outboundTag"), QStringLiteral("proxy")},
         });
     }
     if (settings.bypassLan || settings.routingMode != RoutingMode::Global) {
