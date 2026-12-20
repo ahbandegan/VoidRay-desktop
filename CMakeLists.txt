@@ -49,6 +49,8 @@ set(VOIDRAY_CORE_SOURCES
     src/engine/SystemProxyManager.cpp
     src/engine/CoreProcessManager.h
     src/engine/CoreProcessManager.cpp
+    src/engine/CoreInstaller.h
+    src/engine/CoreInstaller.cpp
     src/engine/RealDelayTester.h
     src/engine/RealDelayTester.cpp
     src/controller/VoidRayController.h
@@ -102,6 +104,8 @@ qt_add_qml_module(voidray
         qml/components/CentralPowerButton.qml
         qml/components/VoidRayBottomBar.qml
         qml/components/ToastBanner.qml
+        qml/components/CoreInstallDialog.qml
+        qml/components/TunPermissionDialog.qml
         qml/screens/HomeScreen.qml
         qml/screens/ProfilesScreen.qml
         qml/screens/SettingsScreen.qml

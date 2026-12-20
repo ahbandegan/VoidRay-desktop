@@ -4,6 +4,7 @@
 #include "data/DatabaseManager.h"
 #include "data/SettingsStore.h"
 #include "data/SubscriptionFetcher.h"
+#include "engine/CoreInstaller.h"
 #include "engine/CoreProcessManager.h"
 #include "engine/RealDelayTester.h"
 
@@ -58,6 +59,8 @@ class VoidRayController : public QObject {
     Q_PROPERTY(QString selectedEngine READ selectedEngine NOTIFY settingsChanged)
     Q_PROPERTY(QString proxyMode READ proxyMode NOTIFY settingsChanged)
     Q_PROPERTY(QString proxyModeLabel READ proxyModeLabel NOTIFY settingsChanged)
+    Q_PROPERTY(bool isTunMode READ isTunMode NOTIFY settingsChanged)
+    Q_PROPERTY(bool tunCapabilityGranted READ tunCapabilityGranted NOTIFY coreStatusChanged)
     Q_PROPERTY(int localSocksPort READ localSocksPort NOTIFY settingsChanged)
     Q_PROPERTY(int localHttpPort READ localHttpPort NOTIFY settingsChanged)
     Q_PROPERTY(bool autoConnectOnLaunch READ autoConnectOnLaunch NOTIFY settingsChanged)
@@ -75,6 +78,19 @@ class VoidRayController : public QObject {
     Q_PROPERTY(QString singBoxBinaryPath READ singBoxBinaryPath NOTIFY settingsChanged)
     Q_PROPERTY(QString xrayBinaryPath READ xrayBinaryPath NOTIFY settingsChanged)
     Q_PROPERTY(QString coreVersionText READ coreVersionText NOTIFY settingsChanged)
+    Q_PROPERTY(bool singBoxInstalled READ singBoxInstalled NOTIFY coreStatusChanged)
+    Q_PROPERTY(bool xrayInstalled READ xrayInstalled NOTIFY coreStatusChanged)
+    Q_PROPERTY(bool activeCoreInstalled READ activeCoreInstalled NOTIFY coreStatusChanged)
+    Q_PROPERTY(bool anyCoreMissing READ anyCoreMissing NOTIFY coreStatusChanged)
+    Q_PROPERTY(QString singBoxVersionText READ singBoxVersionText NOTIFY coreStatusChanged)
+    Q_PROPERTY(QString xrayVersionText READ xrayVersionText NOTIFY coreStatusChanged)
+    Q_PROPERTY(QString singBoxResolvedPath READ singBoxResolvedPath NOTIFY coreStatusChanged)
+    Q_PROPERTY(QString xrayResolvedPath READ xrayResolvedPath NOTIFY coreStatusChanged)
+    Q_PROPERTY(QString coreInstallDir READ coreInstallDir CONSTANT)
+    Q_PROPERTY(bool isInstallingCore READ isInstallingCore NOTIFY coreInstallChanged)
+    Q_PROPERTY(QString coreInstallStatus READ coreInstallStatus NOTIFY coreInstallChanged)
+    Q_PROPERTY(double coreInstallProgress READ coreInstallProgress NOTIFY coreInstallChanged)
+    Q_PROPERTY(QString coreInstallError READ coreInstallError NOTIFY coreInstallChanged)
     Q_PROPERTY(QString appVersionText READ appVersionText CONSTANT)
     Q_PROPERTY(QString osInfoText READ osInfoText CONSTANT)
     Q_PROPERTY(QVariantList logs READ logs NOTIFY logsChanged)
@@ -123,6 +139,8 @@ public:
     QString selectedEngine() const;
     QString proxyMode() const;
     QString proxyModeLabel() const;
+    bool isTunMode() const { return m_settings.proxyMode == ProxyMode::Tun; }
+    bool tunCapabilityGranted() const { return m_tunCapabilityGranted; }
     int localSocksPort() const { return m_settings.localSocksPort; }
     int localHttpPort() const { return m_settings.localHttpPort; }
     bool autoConnectOnLaunch() const { return m_settings.autoConnectOnLaunch; }
@@ -140,6 +158,19 @@ public:
     QString singBoxBinaryPath() const { return m_settings.singBoxBinaryPath; }
     QString xrayBinaryPath() const { return m_settings.xrayBinaryPath; }
     QString coreVersionText() const { return m_coreVersionText; }
+    bool singBoxInstalled() const { return !m_singBoxResolvedPath.isEmpty(); }
+    bool xrayInstalled() const { return !m_xrayResolvedPath.isEmpty(); }
+    bool activeCoreInstalled() const;
+    bool anyCoreMissing() const { return !singBoxInstalled() || !xrayInstalled(); }
+    QString singBoxVersionText() const { return m_singBoxVersionText; }
+    QString xrayVersionText() const { return m_xrayVersionText; }
+    QString singBoxResolvedPath() const { return m_singBoxResolvedPath; }
+    QString xrayResolvedPath() const { return m_xrayResolvedPath; }
+    QString coreInstallDir() const { return CoreInstaller::targetInstallDir(); }
+    bool isInstallingCore() const { return m_coreInstaller.isInstalling(); }
+    QString coreInstallStatus() const { return m_coreInstaller.statusText(); }
+    double coreInstallProgress() const { return m_coreInstaller.progress(); }
+    QString coreInstallError() const { return m_coreInstaller.lastError(); }
     QString appVersionText() const;
     QString osInfoText() const;
     QVariantList logs() const;
@@ -183,6 +214,10 @@ public:
     Q_INVOKABLE void copyTextToClipboard(const QString& text, const QString& toastLabel = QString());
 
     Q_INVOKABLE void selectEngine(const QString& engineKey);
+    Q_INVOKABLE void selectProxyMode(const QString& modeKey);
+    Q_INVOKABLE void grantTunPermission();
+    Q_INVOKABLE void grantTunPermissionWithPassword(const QString& password, bool autoConnectAfter);
+    Q_INVOKABLE void proceedConnectWithTun(const QString& sudoPassword = QString());
     Q_INVOKABLE void setAutoConnectOnLaunch(bool enabled);
     Q_INVOKABLE void setReconnectOnNetworkChange(bool enabled);
     Q_INVOKABLE void setCloseToTray(bool enabled);
@@ -192,6 +227,12 @@ public:
     Q_INVOKABLE void clearLogs();
     Q_INVOKABLE void copyLogsToClipboard();
     Q_INVOKABLE void resetDefaults();
+
+    Q_INVOKABLE void installCore(const QString& engineKey);
+    Q_INVOKABLE void installMissingCores();
+    Q_INVOKABLE void installAllCores();
+    Q_INVOKABLE void cancelCoreInstall();
+    Q_INVOKABLE void refreshCoreStatus();
 
     Q_INVOKABLE void cycleStatsRange();
     Q_INVOKABLE void clearTrafficHistory();
@@ -203,6 +244,12 @@ signals:
     void filterChanged();
     void busyChanged();
     void settingsChanged();
+    void coreStatusChanged();
+    void coreInstallChanged();
+    void coreInstallPromptRequested(const QString& engineKey, const QString& reason);
+    void coreInstallFinished(bool success, const QString& message);
+    void tunPermissionPromptRequested(bool passwordMode, const QString& reason, bool autoConnectAfter);
+    void tunPermissionResult(bool ok, const QString& message);
     void logsChanged();
     void toastMessage(const QString& message);
     void navigateToProfilesRequested();
@@ -219,6 +266,7 @@ private:
     SettingsStore m_settingsStore;
     SubscriptionFetcher m_fetcher;
     CoreProcessManager m_engine;
+    CoreInstaller m_coreInstaller;
     RealDelayTester m_pingTester;
     QTimer m_durationTimer;
 
@@ -251,6 +299,11 @@ private:
     QVariantList m_cachedRecentSessions;
 
     QString m_coreVersionText;
+    QString m_singBoxResolvedPath;
+    QString m_xrayResolvedPath;
+    QString m_singBoxVersionText;
+    QString m_xrayVersionText;
+    bool m_tunCapabilityGranted = false;
 };
 
 } // namespace VoidRay

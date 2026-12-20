@@ -131,24 +131,29 @@ ConfigBuildResult UniversalConfigBuilder::patchRawSingBoxJson(
     QJsonObject root = doc.object();
 
     QJsonArray existingInbounds = root.value(QStringLiteral("inbounds")).toArray();
+    QJsonArray filteredInbounds;
     bool hasMixedOrSocks = false;
     bool hasTun = false;
     for (const auto& v : existingInbounds) {
         const QString t = v.toObject().value(QStringLiteral("type")).toString();
+        if (t == QStringLiteral("tun")) {
+            if (settings.proxyMode != ProxyMode::Tun) {
+                continue;
+            }
+            hasTun = true;
+        }
         if (t == QStringLiteral("mixed") || t == QStringLiteral("socks") || t == QStringLiteral("http")) {
             hasMixedOrSocks = true;
         }
-        if (t == QStringLiteral("tun")) {
-            hasTun = true;
-        }
+        filteredInbounds.append(v);
     }
     if (!hasMixedOrSocks) {
-        existingInbounds.prepend(buildSingBoxMixedInbound(settings));
+        filteredInbounds.prepend(buildSingBoxMixedInbound(settings));
     }
     if (settings.proxyMode == ProxyMode::Tun && !hasTun) {
-        existingInbounds.append(buildSingBoxTunInbound(settings));
+        filteredInbounds.append(buildSingBoxTunInbound(settings));
     }
-    root.insert(QStringLiteral("inbounds"), existingInbounds);
+    root.insert(QStringLiteral("inbounds"), filteredInbounds);
 
     QJsonObject route = root.value(QStringLiteral("route")).toObject();
     if (!route.contains(QStringLiteral("auto_detect_interface"))) {
@@ -187,7 +192,7 @@ QJsonObject UniversalConfigBuilder::buildSingBoxTunInbound(const AppSettings& se
     if (settings.ipv6Enabled) {
         addresses.append(QString::fromLatin1(Constants::SingBoxTunIpv6));
     }
-    return QJsonObject{
+    QJsonObject tun{
         {QStringLiteral("type"), QStringLiteral("tun")},
         {QStringLiteral("tag"), QStringLiteral("tun-in")},
         {QStringLiteral("mtu"), settings.validatedMtu()},
@@ -196,6 +201,10 @@ QJsonObject UniversalConfigBuilder::buildSingBoxTunInbound(const AppSettings& se
         {QStringLiteral("strict_route"), true},
         {QStringLiteral("address"), addresses},
     };
+#if !defined(Q_OS_MACOS)
+    tun.insert(QStringLiteral("interface_name"), QString::fromLatin1(Constants::SingBoxTunInterfaceName));
+#endif
+    return tun;
 }
 
 QJsonObject UniversalConfigBuilder::buildSingBoxDns(const AppSettings& settings) {
@@ -252,6 +261,12 @@ QJsonObject UniversalConfigBuilder::buildSingBoxRoute(const AppSettings& setting
         {QStringLiteral("protocol"), QStringLiteral("dns")},
         {QStringLiteral("action"), QStringLiteral("hijack-dns")},
     });
+    if (settings.proxyMode == ProxyMode::Tun) {
+        rules.append(QJsonObject{
+            {QStringLiteral("port"), 53},
+            {QStringLiteral("action"), QStringLiteral("hijack-dns")},
+        });
+    }
     if (settings.bypassLan || settings.routingMode != RoutingMode::Global) {
         rules.append(QJsonObject{
             {QStringLiteral("ip_is_private"), true},
@@ -589,16 +604,28 @@ ConfigBuildResult UniversalConfigBuilder::buildXrayJson(
     }
     root.insert(QStringLiteral("inbounds"), inbounds);
 
+    auto attachTunMark = [&](QJsonObject outbound) -> QJsonObject {
+        if (settings.proxyMode != ProxyMode::Tun) return outbound;
+        const QString proto = outbound.value(QStringLiteral("protocol")).toString();
+        if (proto == QStringLiteral("blackhole")) return outbound;
+        QJsonObject stream = outbound.value(QStringLiteral("streamSettings")).toObject();
+        QJsonObject sockopt = stream.value(QStringLiteral("sockopt")).toObject();
+        sockopt.insert(QStringLiteral("mark"), Constants::XrayTunFwMark);
+        stream.insert(QStringLiteral("sockopt"), sockopt);
+        outbound.insert(QStringLiteral("streamSettings"), stream);
+        return outbound;
+    };
+
     QJsonArray outbounds;
-    outbounds.append(*proxyOutbound);
-    outbounds.append(QJsonObject{
+    outbounds.append(attachTunMark(*proxyOutbound));
+    outbounds.append(attachTunMark(QJsonObject{
         {QStringLiteral("tag"), QStringLiteral("direct")},
         {QStringLiteral("protocol"), QStringLiteral("freedom")},
         {QStringLiteral("settings"), QJsonObject{}},
         {QStringLiteral("streamSettings"), QJsonObject{
             {QStringLiteral("sockopt"), QJsonObject{{QStringLiteral("domainStrategy"), QStringLiteral("UseIP")}}},
         }},
-    });
+    }));
     outbounds.append(QJsonObject{
         {QStringLiteral("tag"), QStringLiteral("block")},
         {QStringLiteral("protocol"), QStringLiteral("blackhole")},
@@ -626,16 +653,43 @@ ConfigBuildResult UniversalConfigBuilder::patchRawXrayJson(
     }
     QJsonObject root = doc.object();
     QJsonArray inbounds = root.value(QStringLiteral("inbounds")).toArray();
+    QJsonArray filteredInbounds;
     bool hasSocks = false;
     bool hasHttp = false;
+    bool hasTun = false;
     for (const auto& v : inbounds) {
         const QString proto = v.toObject().value(QStringLiteral("protocol")).toString();
+        if (proto == QStringLiteral("tun")) {
+            if (settings.proxyMode != ProxyMode::Tun) continue;
+            hasTun = true;
+        }
         if (proto == QStringLiteral("socks")) hasSocks = true;
         if (proto == QStringLiteral("http")) hasHttp = true;
+        filteredInbounds.append(v);
     }
-    if (!hasSocks) inbounds.prepend(buildXraySocksInbound(settings));
-    if (!hasHttp) inbounds.append(buildXrayHttpInbound(settings));
-    root.insert(QStringLiteral("inbounds"), inbounds);
+    if (!hasSocks) filteredInbounds.prepend(buildXraySocksInbound(settings));
+    if (!hasHttp) filteredInbounds.append(buildXrayHttpInbound(settings));
+    if (settings.proxyMode == ProxyMode::Tun && !hasTun) {
+        filteredInbounds.append(buildXrayTunInbound(settings));
+    }
+    root.insert(QStringLiteral("inbounds"), filteredInbounds);
+
+    if (settings.proxyMode == ProxyMode::Tun && root.contains(QStringLiteral("outbounds"))) {
+        QJsonArray patchedOutbounds;
+        for (const auto& v : root.value(QStringLiteral("outbounds")).toArray()) {
+            QJsonObject ob = v.toObject();
+            if (ob.value(QStringLiteral("protocol")).toString() != QStringLiteral("blackhole")) {
+                QJsonObject stream = ob.value(QStringLiteral("streamSettings")).toObject();
+                QJsonObject sockopt = stream.value(QStringLiteral("sockopt")).toObject();
+                sockopt.insert(QStringLiteral("mark"), Constants::XrayTunFwMark);
+                stream.insert(QStringLiteral("sockopt"), sockopt);
+                ob.insert(QStringLiteral("streamSettings"), stream);
+            }
+            patchedOutbounds.append(ob);
+        }
+        root.insert(QStringLiteral("outbounds"), patchedOutbounds);
+    }
+
     if (!root.contains(QStringLiteral("stats"))) {
         root.insert(QStringLiteral("stats"), QJsonObject{});
     }

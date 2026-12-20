@@ -113,6 +113,7 @@ ln -sf voidray.png "${APPDIR}/.DirIcon"
 cat > "${APPDIR}/AppRun" <<'EOF'
 #!/usr/bin/env bash
 HERE="$(dirname "$(readlink -f "${0}")")"
+export VOIDRAY_ORIG_LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}"
 export LD_LIBRARY_PATH="${HERE}/usr/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
 export QT_PLUGIN_PATH="${HERE}/usr/lib/qt6/plugins"
 export QML_IMPORT_PATH="${HERE}/usr/lib/qt6/qml"

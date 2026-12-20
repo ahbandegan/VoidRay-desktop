@@ -19,6 +19,7 @@ cp -a "${SCRIPT_DIR}/share" "${INSTALL_ROOT}/"
 
 cat > "${BIN_DIR}/voidray" <<EOF
 #!/usr/bin/env bash
+export VOIDRAY_ORIG_LD_LIBRARY_PATH="\${LD_LIBRARY_PATH:-}"
 exec "${INSTALL_ROOT}/bin/voidray" "\$@"
 EOF
 chmod +x "${BIN_DIR}/voidray"

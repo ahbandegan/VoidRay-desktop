@@ -48,6 +48,32 @@ VoidRayController::VoidRayController(QObject* parent) : QObject(parent) {
         emit statsChanged();
     });
 
+    connect(&m_engine, &CoreProcessManager::tunCapabilityChanged, this, [this]() {
+        m_tunCapabilityGranted = CoreProcessManager::hasTunCapability(m_settings.selectedEngine, m_settings);
+        emit coreStatusChanged();
+    });
+
+    connect(&m_engine, &CoreProcessManager::tunElevationNeedsPassword, this, [this](const QString& reason) {
+        emit tunPermissionPromptRequested(true, reason, true);
+    });
+
+    connect(&m_coreInstaller, &CoreInstaller::stateChanged, this, &VoidRayController::coreInstallChanged);
+    connect(&m_coreInstaller, &CoreInstaller::coreInstalled, this, [this](VpnEngineType, const QString&, const QString&) {
+        refreshCoreVersion();
+        emit coreStatusChanged();
+        emit settingsChanged();
+    });
+    connect(&m_coreInstaller, &CoreInstaller::allFinished, this, [this](bool success, const QString& message) {
+        refreshCoreVersion();
+        emit coreStatusChanged();
+        emit settingsChanged();
+        emit coreInstallChanged();
+        emit coreInstallFinished(success, message);
+        if (!message.isEmpty()) {
+            emit toastMessage(message);
+        }
+    });
+
     m_durationTimer.setInterval(1000);
     connect(&m_durationTimer, &QTimer::timeout, this, [this]() {
         if (isConnected()) {
@@ -263,7 +289,20 @@ void VoidRayController::rebuildStatsCaches() {
 }
 
 void VoidRayController::refreshCoreVersion() {
-    m_coreVersionText = CoreProcessManager::queryCoreVersion(m_settings.selectedEngine, m_settings);
+    m_singBoxResolvedPath = CoreProcessManager::resolveCoreBinary(VpnEngineType::SingBox, m_settings);
+    m_xrayResolvedPath = CoreProcessManager::resolveCoreBinary(VpnEngineType::Xray, m_settings);
+    m_singBoxVersionText = CoreProcessManager::queryCoreVersion(VpnEngineType::SingBox, m_settings);
+    m_xrayVersionText = CoreProcessManager::queryCoreVersion(VpnEngineType::Xray, m_settings);
+    m_coreVersionText = m_settings.selectedEngine == VpnEngineType::SingBox
+        ? m_singBoxVersionText
+        : m_xrayVersionText;
+    m_tunCapabilityGranted = CoreProcessManager::hasTunCapability(m_settings.selectedEngine, m_settings);
+}
+
+bool VoidRayController::activeCoreInstalled() const {
+    return m_settings.selectedEngine == VpnEngineType::SingBox
+        ? singBoxInstalled()
+        : xrayInstalled();
 }
 
 // =============================================================================
@@ -329,11 +368,11 @@ QString VoidRayController::proxyMode() const { return proxyModeToKey(m_settings.
 
 QString VoidRayController::proxyModeLabel() const {
     switch (m_settings.proxyMode) {
-    case ProxyMode::SystemProxy: return QStringLiteral("System Proxy");
-    case ProxyMode::Tun: return QStringLiteral("TUN");
+    case ProxyMode::SystemProxy: return QStringLiteral("Proxy Mode");
+    case ProxyMode::Tun: return QStringLiteral("TUN Mode");
     case ProxyMode::LocalOnly: return QStringLiteral("Local Only");
     }
-    return QStringLiteral("System Proxy");
+    return QStringLiteral("Proxy Mode");
 }
 
 QString VoidRayController::dnsSubtitle() const { return Formatters::formatDnsSubtitle(m_settings.dnsPrimary); }
@@ -405,6 +444,13 @@ void VoidRayController::toggleConnection() {
 }
 
 void VoidRayController::connectVpn() {
+    refreshCoreVersion();
+    emit coreStatusChanged();
+    if (!activeCoreInstalled()) {
+        emit coreInstallPromptRequested(engineToKey(m_settings.selectedEngine), QStringLiteral("connect"));
+        return;
+    }
+
     std::optional<ServerProfile> selected;
     for (const auto& p : m_allProfiles) {
         if (p.isSelected) {
@@ -419,7 +465,27 @@ void VoidRayController::connectVpn() {
         emit navigateToProfilesRequested();
         return;
     }
+
+#ifdef Q_OS_LINUX
+    if (m_settings.proxyMode == ProxyMode::Tun && !m_tunCapabilityGranted) {
+        emit tunPermissionPromptRequested(false, QString(), true);
+        return;
+    }
+#endif
+
     m_engine.connectProfile(*selected, m_settings);
+}
+
+void VoidRayController::proceedConnectWithTun(const QString& sudoPassword) {
+    std::optional<ServerProfile> selected;
+    for (const auto& p : m_allProfiles) {
+        if (p.isSelected) {
+            selected = p;
+            break;
+        }
+    }
+    if (!selected.has_value()) return;
+    m_engine.connectProfile(*selected, m_settings, sudoPassword);
 }
 
 void VoidRayController::disconnectVpn() {
@@ -749,11 +815,62 @@ void VoidRayController::selectEngine(const QString& engineKey) {
     m_settings.selectedEngine = next;
     m_settingsStore.save(m_settings);
     refreshCoreVersion();
+    emit coreStatusChanged();
     emit settingsChanged();
     emit toastMessage(QStringLiteral("Switched VPN engine to %1").arg(engineToKey(next)));
     if (isConnected()) {
         connectVpn();
     }
+}
+
+void VoidRayController::selectProxyMode(const QString& modeKey) {
+    const ProxyMode next = proxyModeFromKey(modeKey);
+    if (m_settings.proxyMode == next) return;
+    m_settings.proxyMode = next;
+    m_settingsStore.save(m_settings);
+    refreshCoreVersion();
+    emit coreStatusChanged();
+    emit settingsChanged();
+    if (next == ProxyMode::Tun) {
+        emit toastMessage(QStringLiteral("TUN Mode enabled (system-wide VPN)"));
+    } else if (next == ProxyMode::SystemProxy) {
+        emit toastMessage(QStringLiteral("Proxy Mode enabled (HTTP/SOCKS5)"));
+    } else {
+        emit toastMessage(QStringLiteral("Local Proxy Only mode enabled"));
+    }
+    if (isConnected()) {
+        connectVpn();
+    }
+}
+
+void VoidRayController::grantTunPermission() {
+    m_engine.grantTunCapabilityAsync(m_settings.selectedEngine, m_settings, [this](bool ok, bool needsPasswordFallback, const QString& msg) {
+        refreshCoreVersion();
+        emit coreStatusChanged();
+        if (needsPasswordFallback) {
+            emit tunPermissionPromptRequested(true, msg, false);
+            return;
+        }
+        emit tunPermissionResult(ok, msg);
+        if (!msg.isEmpty()) {
+            emit toastMessage(msg);
+        }
+    });
+}
+
+void VoidRayController::grantTunPermissionWithPassword(const QString& password, bool autoConnectAfter) {
+    if (autoConnectAfter) {
+        proceedConnectWithTun(password);
+        return;
+    }
+    m_engine.grantTunCapabilityWithPasswordAsync(m_settings.selectedEngine, m_settings, password, [this](bool ok, const QString& msg) {
+        refreshCoreVersion();
+        emit coreStatusChanged();
+        emit tunPermissionResult(ok, msg);
+        if (!msg.isEmpty()) {
+            emit toastMessage(msg);
+        }
+    });
 }
 
 void VoidRayController::setAutoConnectOnLaunch(bool enabled) {
@@ -787,6 +904,7 @@ void VoidRayController::updateProxySettings(
     m_settings.xrayBinaryPath = xrayPath.trimmed();
     m_settingsStore.save(m_settings);
     refreshCoreVersion();
+    emit coreStatusChanged();
     emit settingsChanged();
     emit toastMessage(QStringLiteral("Desktop proxy & core settings saved"));
 }
@@ -835,8 +953,48 @@ void VoidRayController::resetDefaults() {
     m_settings = m_settingsStore.resetDefaults();
     VoidRayLogger::instance().setMinLevel(m_settings.logLevel);
     refreshCoreVersion();
+    emit coreStatusChanged();
     emit settingsChanged();
     emit toastMessage(QStringLiteral("Settings reset to defaults"));
+}
+
+void VoidRayController::installCore(const QString& engineKey) {
+    const VpnEngineType engine = engineFromKey(engineKey);
+    if ((isConnected() || isTransitioning()) && m_settings.selectedEngine == engine) {
+        disconnectVpn();
+    }
+    m_coreInstaller.installCores({engine});
+}
+
+void VoidRayController::installMissingCores() {
+    refreshCoreVersion();
+    QList<VpnEngineType> targets;
+    if (!singBoxInstalled()) targets.append(VpnEngineType::SingBox);
+    if (!xrayInstalled()) targets.append(VpnEngineType::Xray);
+    if (targets.isEmpty()) {
+        targets.append(m_settings.selectedEngine);
+    }
+    if ((isConnected() || isTransitioning()) && targets.contains(m_settings.selectedEngine)) {
+        disconnectVpn();
+    }
+    m_coreInstaller.installCores(targets);
+}
+
+void VoidRayController::installAllCores() {
+    if (isConnected() || isTransitioning()) {
+        disconnectVpn();
+    }
+    m_coreInstaller.installCores({VpnEngineType::SingBox, VpnEngineType::Xray});
+}
+
+void VoidRayController::cancelCoreInstall() {
+    m_coreInstaller.cancel();
+}
+
+void VoidRayController::refreshCoreStatus() {
+    refreshCoreVersion();
+    emit coreStatusChanged();
+    emit settingsChanged();
 }
 
 // =============================================================================

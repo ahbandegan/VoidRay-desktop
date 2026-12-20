@@ -1,0 +1,35 @@
+# Build outputs
+build/
+build-*/
+dist/
+CMakeUserPresets.json
+
+# Packaging outputs
+*.AppImage
+*.pkg.tar.zst
+*.pkg.tar.xz
+*.deb
+*.tar.gz
+
+# IDEs & Editors
+.idea/
+.vscode/
+.fleet/
+.qtcreator/
+*.user
+*.user.*
+*.swp
+*.swo
+*~
+
+# OS & System files
+.DS_Store
+.AppleDouble
+.LSOverride
+Thumbs.db
+Desktop.ini
+
+# Logs & temporary files
+*.log
+*.tmp
+*.bak

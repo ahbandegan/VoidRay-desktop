@@ -7,6 +7,7 @@ Flickable {
     id: root
     signal navigateToProfiles()
     signal navigateToStatistics()
+    signal requestCoreInstall(string target)
 
     contentWidth: width
     contentHeight: mainColumn.implicitHeight + 32
@@ -63,6 +64,79 @@ Flickable {
             }
         }
 
+        // Missing Core Alert Banner (shown whenever the active VPN engine isn't installed yet)
+        StarRayCard {
+            visible: !voidRay.activeCoreInstalled || voidRay.isInstallingCore
+            width: parent.width
+            implicitHeight: coreAlertRow.implicitHeight + 24
+            containerColor: voidRay.isInstallingCore ? StarRayTheme.primaryContainer : StarRayTheme.warningContainer
+            customBorderColor: voidRay.isInstallingCore ? StarRayTheme.primary : StarRayTheme.warning
+
+            RowLayout {
+                id: coreAlertRow
+                anchors.fill: parent
+                anchors.margins: 12
+                spacing: StarRayTheme.gutterMd
+
+                MaterialIcon {
+                    name: voidRay.isInstallingCore ? "download" : "warning"
+                    iconSize: 20
+                    color: voidRay.isInstallingCore ? StarRayTheme.primary : StarRayTheme.warning
+                }
+
+                Column {
+                    Layout.fillWidth: true
+                    spacing: 2
+
+                    Text {
+                        width: parent.width
+                        text: voidRay.isInstallingCore
+                            ? "Installing VPN Core..."
+                            : (voidRay.selectedEngine === "xray" ? "Xray-core is not installed" : "sing-box is not installed")
+                        font.family: StarRayTheme.fontSans
+                        font.pixelSize: 13
+                        font.weight: Font.DemiBold
+                        color: StarRayTheme.textOnSurface
+                        elide: Text.ElideRight
+                    }
+
+                    Text {
+                        width: parent.width
+                        text: voidRay.isInstallingCore
+                            ? voidRay.coreInstallStatus
+                            : "Download official core binary to connect"
+                        font.family: StarRayTheme.fontSans
+                        font.pixelSize: 11
+                        color: StarRayTheme.textOnSurfaceVariant
+                        elide: Text.ElideRight
+                    }
+                }
+
+                Rectangle {
+                    height: 32
+                    width: installBannerLbl.implicitWidth + 24
+                    radius: height / 2
+                    color: voidRay.isInstallingCore ? StarRayTheme.surfaceContainer : StarRayTheme.primary
+
+                    Text {
+                        id: installBannerLbl
+                        anchors.centerIn: parent
+                        text: voidRay.isInstallingCore ? "Progress" : "Install"
+                        font.family: StarRayTheme.fontSans
+                        font.pixelSize: 12
+                        font.weight: Font.DemiBold
+                        color: voidRay.isInstallingCore ? StarRayTheme.primary : StarRayTheme.textOnPrimary
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.requestCoreInstall("")
+                    }
+                }
+            }
+        }
+
         // Central Connection Control
         Column {
             width: parent.width
@@ -115,6 +189,96 @@ Flickable {
                 wrapMode: Text.WordWrap
                 maximumLineCount: 2
                 elide: Text.ElideRight
+            }
+
+            // Proxy Mode / TUN Mode Switcher
+            Column {
+                anchors.horizontalCenter: parent.horizontalCenter
+                spacing: 6
+
+                Rectangle {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    height: 40
+                    width: modeSegRow.implicitWidth + 8
+                    radius: height / 2
+                    color: StarRayTheme.surface
+                    border.width: 1
+                    border.color: StarRayTheme.outline
+
+                    Row {
+                        id: modeSegRow
+                        anchors.centerIn: parent
+                        spacing: 4
+
+                        Repeater {
+                            model: [
+                                { key: "SYSTEM_PROXY", label: "Proxy Mode", icon: "public" },
+                                { key: "TUN", label: "TUN Mode", icon: "verified_user" }
+                            ]
+
+                            Rectangle {
+                                readonly property bool sel: (modelData.key === "TUN")
+                                    ? voidRay.isTunMode
+                                    : !voidRay.isTunMode
+                                height: 32
+                                width: modePillRow.implicitWidth + 24
+                                radius: height / 2
+                                color: sel ? StarRayTheme.primary : "transparent"
+
+                                Behavior on color { ColorAnimation { duration: StarRayTheme.animDuration } }
+
+                                Row {
+                                    id: modePillRow
+                                    anchors.centerIn: parent
+                                    spacing: 6
+
+                                    MaterialIcon {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        name: modelData.icon
+                                        iconSize: 15
+                                        color: parent.parent.sel ? StarRayTheme.textOnPrimary : StarRayTheme.textOnSurfaceVariant
+                                    }
+
+                                    Text {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: modelData.label
+                                        font.family: StarRayTheme.fontSans
+                                        font.pixelSize: 13
+                                        font.weight: Font.DemiBold
+                                        color: parent.parent.sel ? StarRayTheme.textOnPrimary : StarRayTheme.textOnSurfaceVariant
+                                    }
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: voidRay.selectProxyMode(modelData.key)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Text {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    text: {
+                        if (voidRay.isTunMode) {
+                            if (voidRay.tunCapabilityGranted) {
+                                return "System-wide VPN tunnel • All apps routed"
+                            }
+                            return voidRay.selectedEngine === "sing-box"
+                                ? "System-wide VPN tunnel • One-time admin permission on connect"
+                                : "System-wide VPN tunnel • Admin password required on connect"
+                        }
+                        if (voidRay.proxyMode === "LOCAL_ONLY") {
+                            return "Local proxy only • 127.0.0.1:" + voidRay.localSocksPort
+                        }
+                        return "System HTTP/SOCKS5 proxy • 127.0.0.1:" + voidRay.localSocksPort
+                    }
+                    font.family: StarRayTheme.fontSans
+                    font.pixelSize: 11
+                    color: voidRay.isTunMode ? StarRayTheme.primary : StarRayTheme.textOnSurfaceVariant
+                }
             }
         }
 

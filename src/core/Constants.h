@@ -19,10 +19,12 @@ inline constexpr int DefaultSingBoxMixedPort = 2080;
 inline constexpr int DefaultClashApiPort = 9090;
 inline constexpr int DefaultXrayApiPort = 10085;
 
+inline constexpr const char* SingBoxTunInterfaceName = "voidray0";
 inline constexpr const char* SingBoxTunIpv4 = "172.19.0.1/30";
 inline constexpr const char* SingBoxTunIpv6 = "fdfe:dcba:9876::1/126";
 
 inline constexpr const char* XrayTunInterfaceName = "xray0";
+inline constexpr int XrayTunFwMark = 255;
 
 inline constexpr const char* DefaultDnsPrimary = "1.1.1.1";
 inline constexpr const char* DefaultDnsSecondary = "8.8.8.8";

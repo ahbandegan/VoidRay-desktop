@@ -1,5 +1,6 @@
 #include "engine/SystemProxyManager.h"
 #include "core/VoidRayLogger.h"
+#include "engine/CoreProcessManager.h"
 
 #include <QProcess>
 #include <QStandardPaths>
@@ -9,6 +10,17 @@
 #endif
 
 namespace VoidRay {
+
+namespace {
+void runHostCommand(const QString& program, const QStringList& args) {
+    QProcess p;
+    p.setProcessEnvironment(CoreProcessManager::cleanHostEnvironment());
+    p.start(program, args);
+    if (!p.waitForFinished(3000)) {
+        p.kill();
+    }
+}
+} // namespace
 
 SystemProxyManager::~SystemProxyManager() {
     if (m_active) {
@@ -21,13 +33,13 @@ bool SystemProxyManager::enable(const QString& host, int httpPort, int socksPort
 
 #if defined(Q_OS_LINUX)
     if (!QStandardPaths::findExecutable(QStringLiteral("gsettings")).isEmpty()) {
-        QProcess::execute(QStringLiteral("gsettings"), {QStringLiteral("set"), QStringLiteral("org.gnome.system.proxy"), QStringLiteral("mode"), QStringLiteral("manual")});
-        QProcess::execute(QStringLiteral("gsettings"), {QStringLiteral("set"), QStringLiteral("org.gnome.system.proxy.http"), QStringLiteral("host"), host});
-        QProcess::execute(QStringLiteral("gsettings"), {QStringLiteral("set"), QStringLiteral("org.gnome.system.proxy.http"), QStringLiteral("port"), QString::number(httpPort)});
-        QProcess::execute(QStringLiteral("gsettings"), {QStringLiteral("set"), QStringLiteral("org.gnome.system.proxy.https"), QStringLiteral("host"), host});
-        QProcess::execute(QStringLiteral("gsettings"), {QStringLiteral("set"), QStringLiteral("org.gnome.system.proxy.https"), QStringLiteral("port"), QString::number(httpPort)});
-        QProcess::execute(QStringLiteral("gsettings"), {QStringLiteral("set"), QStringLiteral("org.gnome.system.proxy.socks"), QStringLiteral("host"), host});
-        QProcess::execute(QStringLiteral("gsettings"), {QStringLiteral("set"), QStringLiteral("org.gnome.system.proxy.socks"), QStringLiteral("port"), QString::number(socksPort)});
+        runHostCommand(QStringLiteral("gsettings"), {QStringLiteral("set"), QStringLiteral("org.gnome.system.proxy"), QStringLiteral("mode"), QStringLiteral("manual")});
+        runHostCommand(QStringLiteral("gsettings"), {QStringLiteral("set"), QStringLiteral("org.gnome.system.proxy.http"), QStringLiteral("host"), host});
+        runHostCommand(QStringLiteral("gsettings"), {QStringLiteral("set"), QStringLiteral("org.gnome.system.proxy.http"), QStringLiteral("port"), QString::number(httpPort)});
+        runHostCommand(QStringLiteral("gsettings"), {QStringLiteral("set"), QStringLiteral("org.gnome.system.proxy.https"), QStringLiteral("host"), host});
+        runHostCommand(QStringLiteral("gsettings"), {QStringLiteral("set"), QStringLiteral("org.gnome.system.proxy.https"), QStringLiteral("port"), QString::number(httpPort)});
+        runHostCommand(QStringLiteral("gsettings"), {QStringLiteral("set"), QStringLiteral("org.gnome.system.proxy.socks"), QStringLiteral("host"), host});
+        runHostCommand(QStringLiteral("gsettings"), {QStringLiteral("set"), QStringLiteral("org.gnome.system.proxy.socks"), QStringLiteral("port"), QString::number(socksPort)});
         applied = true;
     }
 
@@ -37,10 +49,10 @@ bool SystemProxyManager::enable(const QString& host, int httpPort, int socksPort
     if (!kwrite.isEmpty()) {
         const QString httpVal = QStringLiteral("http://%1:%2").arg(host).arg(httpPort);
         const QString socksVal = QStringLiteral("socks://%1:%2").arg(host).arg(socksPort);
-        QProcess::execute(kwrite, {QStringLiteral("--file"), QStringLiteral("kioslaverc"), QStringLiteral("--group"), QStringLiteral("Proxy Settings"), QStringLiteral("--key"), QStringLiteral("ProxyType"), QStringLiteral("1")});
-        QProcess::execute(kwrite, {QStringLiteral("--file"), QStringLiteral("kioslaverc"), QStringLiteral("--group"), QStringLiteral("Proxy Settings"), QStringLiteral("--key"), QStringLiteral("httpProxy"), httpVal});
-        QProcess::execute(kwrite, {QStringLiteral("--file"), QStringLiteral("kioslaverc"), QStringLiteral("--group"), QStringLiteral("Proxy Settings"), QStringLiteral("--key"), QStringLiteral("httpsProxy"), httpVal});
-        QProcess::execute(kwrite, {QStringLiteral("--file"), QStringLiteral("kioslaverc"), QStringLiteral("--group"), QStringLiteral("Proxy Settings"), QStringLiteral("--key"), QStringLiteral("socksProxy"), socksVal});
+        runHostCommand(kwrite, {QStringLiteral("--file"), QStringLiteral("kioslaverc"), QStringLiteral("--group"), QStringLiteral("Proxy Settings"), QStringLiteral("--key"), QStringLiteral("ProxyType"), QStringLiteral("1")});
+        runHostCommand(kwrite, {QStringLiteral("--file"), QStringLiteral("kioslaverc"), QStringLiteral("--group"), QStringLiteral("Proxy Settings"), QStringLiteral("--key"), QStringLiteral("httpProxy"), httpVal});
+        runHostCommand(kwrite, {QStringLiteral("--file"), QStringLiteral("kioslaverc"), QStringLiteral("--group"), QStringLiteral("Proxy Settings"), QStringLiteral("--key"), QStringLiteral("httpsProxy"), httpVal});
+        runHostCommand(kwrite, {QStringLiteral("--file"), QStringLiteral("kioslaverc"), QStringLiteral("--group"), QStringLiteral("Proxy Settings"), QStringLiteral("--key"), QStringLiteral("socksProxy"), socksVal});
         applied = true;
     }
 #elif defined(Q_OS_WIN)
@@ -51,9 +63,9 @@ bool SystemProxyManager::enable(const QString& host, int httpPort, int socksPort
     reg.sync();
     applied = true;
 #elif defined(Q_OS_MACOS)
-    QProcess::execute(QStringLiteral("networksetup"), {QStringLiteral("-setwebproxy"), QStringLiteral("Wi-Fi"), host, QString::number(httpPort)});
-    QProcess::execute(QStringLiteral("networksetup"), {QStringLiteral("-setsecurewebproxy"), QStringLiteral("Wi-Fi"), host, QString::number(httpPort)});
-    QProcess::execute(QStringLiteral("networksetup"), {QStringLiteral("-setsocksfirewallproxy"), QStringLiteral("Wi-Fi"), host, QString::number(socksPort)});
+    runHostCommand(QStringLiteral("networksetup"), {QStringLiteral("-setwebproxy"), QStringLiteral("Wi-Fi"), host, QString::number(httpPort)});
+    runHostCommand(QStringLiteral("networksetup"), {QStringLiteral("-setsecurewebproxy"), QStringLiteral("Wi-Fi"), host, QString::number(httpPort)});
+    runHostCommand(QStringLiteral("networksetup"), {QStringLiteral("-setsocksfirewallproxy"), QStringLiteral("Wi-Fi"), host, QString::number(socksPort)});
     applied = true;
 #endif
 
@@ -71,22 +83,22 @@ void SystemProxyManager::disable() {
 
 #if defined(Q_OS_LINUX)
     if (!QStandardPaths::findExecutable(QStringLiteral("gsettings")).isEmpty()) {
-        QProcess::execute(QStringLiteral("gsettings"), {QStringLiteral("set"), QStringLiteral("org.gnome.system.proxy"), QStringLiteral("mode"), QStringLiteral("none")});
+        runHostCommand(QStringLiteral("gsettings"), {QStringLiteral("set"), QStringLiteral("org.gnome.system.proxy"), QStringLiteral("mode"), QStringLiteral("none")});
     }
     const QString kwrite = !QStandardPaths::findExecutable(QStringLiteral("kwriteconfig6")).isEmpty()
         ? QStringLiteral("kwriteconfig6")
         : QStandardPaths::findExecutable(QStringLiteral("kwriteconfig5"));
     if (!kwrite.isEmpty()) {
-        QProcess::execute(kwrite, {QStringLiteral("--file"), QStringLiteral("kioslaverc"), QStringLiteral("--group"), QStringLiteral("Proxy Settings"), QStringLiteral("--key"), QStringLiteral("ProxyType"), QStringLiteral("0")});
+        runHostCommand(kwrite, {QStringLiteral("--file"), QStringLiteral("kioslaverc"), QStringLiteral("--group"), QStringLiteral("Proxy Settings"), QStringLiteral("--key"), QStringLiteral("ProxyType"), QStringLiteral("0")});
     }
 #elif defined(Q_OS_WIN)
     QSettings reg(QStringLiteral("HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings"), QSettings::NativeFormat);
     reg.setValue(QStringLiteral("ProxyEnable"), 0);
     reg.sync();
 #elif defined(Q_OS_MACOS)
-    QProcess::execute(QStringLiteral("networksetup"), {QStringLiteral("-setwebproxystate"), QStringLiteral("Wi-Fi"), QStringLiteral("off")});
-    QProcess::execute(QStringLiteral("networksetup"), {QStringLiteral("-setsecurewebproxystate"), QStringLiteral("Wi-Fi"), QStringLiteral("off")});
-    QProcess::execute(QStringLiteral("networksetup"), {QStringLiteral("-setsocksfirewallproxystate"), QStringLiteral("Wi-Fi"), QStringLiteral("off")});
+    runHostCommand(QStringLiteral("networksetup"), {QStringLiteral("-setwebproxystate"), QStringLiteral("Wi-Fi"), QStringLiteral("off")});
+    runHostCommand(QStringLiteral("networksetup"), {QStringLiteral("-setsecurewebproxystate"), QStringLiteral("Wi-Fi"), QStringLiteral("off")});
+    runHostCommand(QStringLiteral("networksetup"), {QStringLiteral("-setsocksfirewallproxystate"), QStringLiteral("Wi-Fi"), QStringLiteral("off")});
 #endif
 
     m_active = false;

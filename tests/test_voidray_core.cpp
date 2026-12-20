@@ -8,10 +8,15 @@
 #include "data/SubscriptionDecoder.h"
 #include "data/SubscriptionFetcher.h"
 #include "data/UniversalConfigBuilder.h"
+#include "engine/CoreInstaller.h"
 
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QProcess>
 #include <QTemporaryDir>
 
 using namespace VoidRay;
@@ -166,6 +171,155 @@ private slots:
         rec.endedAtMs = 61000;
         QVERIFY(db.insertTrafficRecord(rec));
         QCOMPARE(db.getTrafficRecords().size(), 1);
+    }
+
+    void testCoreInstallerAssetSelection() {
+        const QByteArray singBoxRelease =
+            "{\"tag_name\":\"v1.11.4\",\"assets\":["
+            "{\"name\":\"sing-box-1.11.4-linux-amd64-musl.tar.gz\",\"browser_download_url\":\"https://example.com/musl.tar.gz\",\"size\":1000},"
+            "{\"name\":\"sing-box-1.11.4-linux-amd64.tar.gz\",\"browser_download_url\":\"https://example.com/linux-amd64.tar.gz\",\"size\":25000000},"
+            "{\"name\":\"sing-box-1.11.4-darwin-arm64.tar.gz\",\"browser_download_url\":\"https://example.com/darwin-arm64.tar.gz\",\"size\":24000000},"
+            "{\"name\":\"sing-box-1.11.4-windows-amd64-legacy.zip\",\"browser_download_url\":\"https://example.com/win-legacy.zip\",\"size\":22000000},"
+            "{\"name\":\"sing-box-1.11.4-windows-amd64.zip\",\"browser_download_url\":\"https://example.com/win-amd64.zip\",\"size\":26000000}"
+            "]}";
+
+        const auto sbLinux = CoreInstaller::selectAssetFromReleaseJson(VpnEngineType::SingBox, singBoxRelease, QStringLiteral("linux"), QStringLiteral("x86_64"));
+        QVERIFY2(sbLinux.ok, qPrintable(sbLinux.error));
+        QCOMPARE(sbLinux.tagName, QStringLiteral("v1.11.4"));
+        QCOMPARE(sbLinux.assetName, QStringLiteral("sing-box-1.11.4-linux-amd64.tar.gz"));
+        QCOMPARE(sbLinux.downloadUrl, QStringLiteral("https://example.com/linux-amd64.tar.gz"));
+
+        const auto sbMac = CoreInstaller::selectAssetFromReleaseJson(VpnEngineType::SingBox, singBoxRelease, QStringLiteral("macos"), QStringLiteral("aarch64"));
+        QVERIFY2(sbMac.ok, qPrintable(sbMac.error));
+        QCOMPARE(sbMac.assetName, QStringLiteral("sing-box-1.11.4-darwin-arm64.tar.gz"));
+
+        const auto sbWin = CoreInstaller::selectAssetFromReleaseJson(VpnEngineType::SingBox, singBoxRelease, QStringLiteral("windows"), QStringLiteral("x86_64"));
+        QVERIFY2(sbWin.ok, qPrintable(sbWin.error));
+        QCOMPARE(sbWin.assetName, QStringLiteral("sing-box-1.11.4-windows-amd64.zip"));
+
+        const QByteArray xrayRelease =
+            "{\"tag_name\":\"v25.2.21\",\"assets\":["
+            "{\"name\":\"Xray-linux-64.zip.dgst\",\"browser_download_url\":\"https://example.com/xray.dgst\",\"size\":200},"
+            "{\"name\":\"Xray-linux-64.zip\",\"browser_download_url\":\"https://example.com/Xray-linux-64.zip\",\"size\":18000000},"
+            "{\"name\":\"Xray-macos-arm64-v8a.zip\",\"browser_download_url\":\"https://example.com/Xray-macos-arm64-v8a.zip\",\"size\":17000000},"
+            "{\"name\":\"Xray-windows-64.zip\",\"browser_download_url\":\"https://example.com/Xray-windows-64.zip\",\"size\":19000000}"
+            "]}";
+
+        const auto xrLinux = CoreInstaller::selectAssetFromReleaseJson(VpnEngineType::Xray, xrayRelease, QStringLiteral("linux"), QStringLiteral("x86_64"));
+        QVERIFY2(xrLinux.ok, qPrintable(xrLinux.error));
+        QCOMPARE(xrLinux.assetName, QStringLiteral("Xray-linux-64.zip"));
+
+        const auto xrMac = CoreInstaller::selectAssetFromReleaseJson(VpnEngineType::Xray, xrayRelease, QStringLiteral("darwin"), QStringLiteral("arm64"));
+        QVERIFY2(xrMac.ok, qPrintable(xrMac.error));
+        QCOMPARE(xrMac.assetName, QStringLiteral("Xray-macos-arm64-v8a.zip"));
+    }
+
+    void testCoreInstallerExtractAndInstall() {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+
+        // Create a dummy sing-box inside a nested folder and pack as .tar.gz
+        const QString srcSub = tmp.filePath(QStringLiteral("src/sing-box-1.0-linux-amd64"));
+        QVERIFY(QDir().mkpath(srcSub));
+        const QString binName = CoreInstaller::coreBinaryFileName(VpnEngineType::SingBox);
+        QFile dummyBin(QDir(srcSub).filePath(binName));
+        QVERIFY(dummyBin.open(QIODevice::WriteOnly));
+        dummyBin.write("#!/bin/sh\necho sing-box test\n");
+        dummyBin.close();
+
+        const QString tarPath = tmp.filePath(QStringLiteral("sing-box.tar.gz"));
+        QProcess tarProc;
+        tarProc.start(QStringLiteral("tar"), {QStringLiteral("-czf"), tarPath, QStringLiteral("-C"), tmp.filePath(QStringLiteral("src")), QStringLiteral("sing-box-1.0-linux-amd64")});
+        QVERIFY(tarProc.waitForFinished(5000));
+        QCOMPARE(tarProc.exitCode(), 0);
+
+        const QString extractedDir = tmp.filePath(QStringLiteral("extracted"));
+        QString err;
+        QVERIFY2(CoreInstaller::extractArchiveSync(tarPath, extractedDir, &err), qPrintable(err));
+
+        const QString installDir = tmp.filePath(QStringLiteral("installed_cores"));
+        QString installedPath;
+        QVERIFY2(CoreInstaller::installExtractedCore(VpnEngineType::SingBox, extractedDir, installDir, &installedPath, &err), qPrintable(err));
+        QVERIFY(QFileInfo::exists(installedPath));
+        QVERIFY(QFileInfo(installedPath).isExecutable());
+
+        // Verify Xray binary + geoip.dat + geosite.dat installation
+        const QString xrayExtractDir = tmp.filePath(QStringLiteral("xray_extracted"));
+        QVERIFY(QDir().mkpath(xrayExtractDir));
+        const QString xrayName = CoreInstaller::coreBinaryFileName(VpnEngineType::Xray);
+        for (const QString& fn : {xrayName, QStringLiteral("geoip.dat"), QStringLiteral("geosite.dat")}) {
+            QFile f(QDir(xrayExtractDir).filePath(fn));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("test-data");
+            f.close();
+        }
+        QString installedXray;
+        QVERIFY2(CoreInstaller::installExtractedCore(VpnEngineType::Xray, xrayExtractDir, installDir, &installedXray, &err), qPrintable(err));
+        QVERIFY(QFileInfo::exists(installedXray));
+        QVERIFY(QFileInfo(installedXray).isExecutable());
+        QVERIFY(QFileInfo::exists(QDir(installDir).filePath(QStringLiteral("geoip.dat"))));
+        QVERIFY(QFileInfo::exists(QDir(installDir).filePath(QStringLiteral("geosite.dat"))));
+    }
+
+    void testTunModeConfigs() {
+        ServerProfile p;
+        p.name = QStringLiteral("Frankfurt");
+        p.protocol = ProxyProtocol::Vless;
+        p.serverAddress = QStringLiteral("de.example.com");
+        p.serverPort = 443;
+        p.rawUri = QStringLiteral("vless://11111111-2222-3333-4444-555555555555@de.example.com:443?security=reality&sni=example.com&pbk=PK&sid=12#Frankfurt");
+        p.rawConfig = p.rawUri;
+
+        AppSettings s;
+        s.proxyMode = ProxyMode::Tun;
+        s.localSocksPort = 2080;
+        s.localHttpPort = 2081;
+
+        // sing-box TUN config
+        const auto sb = UniversalConfigBuilder::buildSingBoxJson(p, s, 9090);
+        QVERIFY2(sb.ok, qPrintable(sb.error));
+        const QJsonObject sbObj = QJsonDocument::fromJson(sb.json.toUtf8()).object();
+        const QJsonArray sbInbounds = sbObj.value(QStringLiteral("inbounds")).toArray();
+        bool foundSbTun = false;
+        for (const auto& v : sbInbounds) {
+            const QJsonObject in = v.toObject();
+            if (in.value(QStringLiteral("type")).toString() == QStringLiteral("tun")) {
+                foundSbTun = true;
+                QCOMPARE(in.value(QStringLiteral("auto_route")).toBool(), true);
+                QCOMPARE(in.value(QStringLiteral("strict_route")).toBool(), true);
+#if !defined(Q_OS_MACOS)
+                QCOMPARE(in.value(QStringLiteral("interface_name")).toString(), QStringLiteral("voidray0"));
+#endif
+            }
+        }
+        QVERIFY(foundSbTun);
+
+        // Xray TUN config with fwmark loop prevention
+        const auto xr = UniversalConfigBuilder::buildXrayJson(p, s, 10085);
+        QVERIFY2(xr.ok, qPrintable(xr.error));
+        const QJsonObject xrObj = QJsonDocument::fromJson(xr.json.toUtf8()).object();
+        const QJsonArray xrInbounds = xrObj.value(QStringLiteral("inbounds")).toArray();
+        bool foundXrTun = false;
+        for (const auto& v : xrInbounds) {
+            if (v.toObject().value(QStringLiteral("protocol")).toString() == QStringLiteral("tun")) {
+                foundXrTun = true;
+            }
+        }
+        QVERIFY(foundXrTun);
+
+        const QJsonArray xrOutbounds = xrObj.value(QStringLiteral("outbounds")).toArray();
+        int markedCount = 0;
+        for (const auto& v : xrOutbounds) {
+            const QJsonObject ob = v.toObject();
+            if (ob.value(QStringLiteral("protocol")).toString() != QStringLiteral("blackhole")) {
+                const int mark = ob.value(QStringLiteral("streamSettings")).toObject()
+                    .value(QStringLiteral("sockopt")).toObject()
+                    .value(QStringLiteral("mark")).toInt(0);
+                QCOMPARE(mark, 255);
+                markedCount++;
+            }
+        }
+        QCOMPARE(markedCount, 2);
     }
 };
 

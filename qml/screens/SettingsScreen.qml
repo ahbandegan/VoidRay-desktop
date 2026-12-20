@@ -6,6 +6,8 @@ import VoidRay
 Item {
     id: root
 
+    signal requestCoreInstall(string target)
+
     property string infoDialogTitle: ""
     property string infoDialogBody: ""
 
@@ -133,6 +135,77 @@ Item {
 
                         Rectangle { width: parent.width; height: 1; color: StarRayTheme.outlineVariant }
 
+                        // Connection Mode Row (Proxy Mode / TUN Mode)
+                        RowLayout {
+                            width: parent.width - 32
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            height: 68
+                            spacing: StarRayTheme.gutterMd
+
+                            MaterialIcon { name: voidRay.isTunMode ? "verified_user" : "public"; iconSize: 20; color: StarRayTheme.primary }
+
+                            Column {
+                                Layout.fillWidth: true
+                                Text { text: "Connection Mode"; font.family: StarRayTheme.fontSans; font.pixelSize: 16; font.weight: Font.DemiBold; color: StarRayTheme.textOnSurface }
+                                Text {
+                                    text: voidRay.isTunMode ? "TUN Mode (all system traffic)" : "Proxy Mode (HTTP/SOCKS5)"
+                                    font.family: StarRayTheme.fontSans
+                                    font.pixelSize: 12
+                                    color: StarRayTheme.textOnSurfaceVariant
+                                }
+                            }
+
+                            Rectangle {
+                                height: 36
+                                width: modeSegSettingsRow.implicitWidth + 8
+                                radius: height / 2
+                                color: StarRayTheme.surfaceContainer
+                                border.width: 1
+                                border.color: StarRayTheme.outlineVariant
+
+                                Row {
+                                    id: modeSegSettingsRow
+                                    anchors.centerIn: parent
+                                    spacing: 2
+
+                                    Repeater {
+                                        model: [
+                                            { key: "SYSTEM_PROXY", label: "Proxy" },
+                                            { key: "TUN", label: "TUN" }
+                                        ]
+
+                                        Rectangle {
+                                            readonly property bool sel: (modelData.key === "TUN") ? voidRay.isTunMode : !voidRay.isTunMode
+                                            height: 28
+                                            width: msLbl.implicitWidth + 24
+                                            radius: height / 2
+                                            color: sel ? StarRayTheme.primary : "transparent"
+
+                                            Behavior on color { ColorAnimation { duration: StarRayTheme.animDuration } }
+
+                                            Text {
+                                                id: msLbl
+                                                anchors.centerIn: parent
+                                                text: modelData.label
+                                                font.family: StarRayTheme.fontSans
+                                                font.pixelSize: 12
+                                                font.weight: Font.Medium
+                                                color: parent.sel ? StarRayTheme.textOnPrimary : StarRayTheme.textOnSurfaceVariant
+                                            }
+
+                                            MouseArea {
+                                                anchors.fill: parent
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: voidRay.selectProxyMode(modelData.key)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle { width: parent.width; height: 1; color: StarRayTheme.outlineVariant }
+
                         // Auto Connect
                         Item {
                             width: parent.width
@@ -247,9 +320,32 @@ Item {
                                 Column {
                                     Layout.fillWidth: true
                                     Text { text: "Proxy Mode & Cores"; font.family: StarRayTheme.fontSans; font.pixelSize: 16; font.weight: Font.DemiBold; color: StarRayTheme.textOnSurface }
-                                    Text { text: "SOCKS5 :" + voidRay.localSocksPort + " • HTTP :" + voidRay.localHttpPort; font.family: StarRayTheme.fontSans; font.pixelSize: 12; color: StarRayTheme.textOnSurfaceVariant }
+                                    Text {
+                                        text: !voidRay.activeCoreInstalled
+                                            ? "Core missing • Click to install " + (voidRay.selectedEngine === "xray" ? "Xray" : "sing-box")
+                                            : ("SOCKS5 :" + voidRay.localSocksPort + " • HTTP :" + voidRay.localHttpPort)
+                                        font.family: StarRayTheme.fontSans
+                                        font.pixelSize: 12
+                                        color: !voidRay.activeCoreInstalled ? StarRayTheme.warning : StarRayTheme.textOnSurfaceVariant
+                                    }
                                 }
-                                Text { text: voidRay.proxyModeLabel; font.family: StarRayTheme.fontSans; font.pixelSize: 12; color: StarRayTheme.textOnSurfaceVariant }
+                                Rectangle {
+                                    visible: !voidRay.activeCoreInstalled
+                                    height: 22
+                                    width: missingPillLbl.implicitWidth + 14
+                                    radius: height / 2
+                                    color: StarRayTheme.warningContainer
+                                    Text {
+                                        id: missingPillLbl
+                                        anchors.centerIn: parent
+                                        text: "Install"
+                                        font.family: StarRayTheme.fontSans
+                                        font.pixelSize: 11
+                                        font.weight: Font.DemiBold
+                                        color: StarRayTheme.warning
+                                    }
+                                }
+                                Text { visible: voidRay.activeCoreInstalled; text: voidRay.proxyModeLabel; font.family: StarRayTheme.fontSans; font.pixelSize: 12; color: StarRayTheme.textOnSurfaceVariant }
                                 MaterialIcon { name: "chevron_right"; iconSize: 20; color: StarRayTheme.textOnSurfaceVariant }
                             }
 
@@ -457,8 +553,8 @@ Item {
                 spacing: 8
                 Repeater {
                     model: [
-                        { key: "SYSTEM_PROXY", label: "System Proxy" },
-                        { key: "TUN", label: "TUN" },
+                        { key: "SYSTEM_PROXY", label: "Proxy Mode" },
+                        { key: "TUN", label: "TUN Mode" },
                         { key: "LOCAL_ONLY", label: "Local Only" }
                     ]
                     Rectangle {
@@ -481,6 +577,199 @@ Item {
 
             StarRayTextField { id: sbPathField; width: parent.width; label: "Custom sing-box Path (Optional)"; placeholderText: "Auto-detected from PATH or cores/" }
             StarRayTextField { id: xrayPathField; width: parent.width; label: "Custom xray Path (Optional)"; placeholderText: "Auto-detected from PATH or cores/" }
+
+            // TUN Mode Permission Row (Linux CAP_NET_ADMIN one-time setup for sing-box)
+            Rectangle {
+                visible: voidRay.singBoxInstalled
+                width: parent.width
+                implicitHeight: tunPermRow.implicitHeight + 16
+                radius: StarRayTheme.radiusDefault
+                color: StarRayTheme.surfaceContainer
+                border.width: 1
+                border.color: voidRay.tunCapabilityGranted ? StarRayTheme.success : StarRayTheme.outlineVariant
+
+                RowLayout {
+                    id: tunPermRow
+                    anchors.fill: parent
+                    anchors.margins: 10
+                    spacing: 8
+
+                    MaterialIcon {
+                        name: voidRay.tunCapabilityGranted ? "check_circle" : "verified_user"
+                        iconSize: 16
+                        color: voidRay.tunCapabilityGranted ? StarRayTheme.success : StarRayTheme.primary
+                    }
+                    Column {
+                        Layout.fillWidth: true
+                        spacing: 1
+                        Text {
+                            text: "TUN System Permission"
+                            font.family: StarRayTheme.fontSans
+                            font.pixelSize: 12
+                            font.weight: Font.DemiBold
+                            color: StarRayTheme.textOnSurface
+                        }
+                        Text {
+                            width: parent.width
+                            text: voidRay.tunCapabilityGranted
+                                ? "Granted (no password needed to toggle TUN)"
+                                : "Grant once so sing-box can route all system traffic"
+                            font.family: StarRayTheme.fontSans
+                            font.pixelSize: 10
+                            color: StarRayTheme.textOnSurfaceVariant
+                            elide: Text.ElideRight
+                        }
+                    }
+                    Rectangle {
+                        visible: !voidRay.tunCapabilityGranted
+                        height: 28
+                        width: grantTunLbl.implicitWidth + 20
+                        radius: height / 2
+                        color: StarRayTheme.primary
+                        Text {
+                            id: grantTunLbl
+                            anchors.centerIn: parent
+                            text: "Grant"
+                            font.family: StarRayTheme.fontSans
+                            font.pixelSize: 11
+                            font.weight: Font.DemiBold
+                            color: StarRayTheme.textOnPrimary
+                        }
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: voidRay.grantTunPermission()
+                        }
+                    }
+                }
+            }
+
+            // Managed Core Binaries Installer Section
+            Rectangle {
+                width: parent.width
+                implicitHeight: coreMgrCol.implicitHeight + 16
+                radius: StarRayTheme.radiusDefault
+                color: StarRayTheme.surfaceContainer
+                border.width: 1
+                border.color: StarRayTheme.outlineVariant
+
+                Column {
+                    id: coreMgrCol
+                    anchors.fill: parent
+                    anchors.margins: 10
+                    spacing: 8
+
+                    Text {
+                        text: "VPN Core Binaries"
+                        font.family: StarRayTheme.fontSans
+                        font.pixelSize: 12
+                        font.weight: Font.DemiBold
+                        color: StarRayTheme.textOnSurfaceVariant
+                    }
+
+                    // sing-box install row
+                    RowLayout {
+                        width: parent.width
+                        spacing: 8
+
+                        MaterialIcon {
+                            name: voidRay.singBoxInstalled ? "check_circle" : "error_outline"
+                            iconSize: 16
+                            color: voidRay.singBoxInstalled ? StarRayTheme.success : StarRayTheme.warning
+                        }
+                        Column {
+                            Layout.fillWidth: true
+                            spacing: 1
+                            Text { text: "sing-box"; font.family: StarRayTheme.fontSans; font.pixelSize: 13; font.weight: Font.DemiBold; color: StarRayTheme.textOnSurface }
+                            Text {
+                                width: parent.width
+                                text: voidRay.singBoxInstalled ? voidRay.singBoxVersionText : "Not installed"
+                                font.family: StarRayTheme.fontMono
+                                font.pixelSize: 10
+                                color: StarRayTheme.textOnSurfaceVariant
+                                elide: Text.ElideRight
+                            }
+                        }
+                        Rectangle {
+                            height: 28
+                            width: sbInstLbl.implicitWidth + 20
+                            radius: height / 2
+                            color: voidRay.singBoxInstalled ? StarRayTheme.surfaceContainerHigh : StarRayTheme.primary
+                            border.width: voidRay.singBoxInstalled ? 1 : 0
+                            border.color: StarRayTheme.outline
+                            Text {
+                                id: sbInstLbl
+                                anchors.centerIn: parent
+                                text: voidRay.singBoxInstalled ? "Update" : "Install"
+                                font.family: StarRayTheme.fontSans
+                                font.pixelSize: 11
+                                font.weight: Font.DemiBold
+                                color: voidRay.singBoxInstalled ? StarRayTheme.textOnSurface : StarRayTheme.textOnPrimary
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    proxySheet.close()
+                                    root.requestCoreInstall("sing-box")
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle { width: parent.width; height: 1; color: StarRayTheme.outlineVariant }
+
+                    // xray install row
+                    RowLayout {
+                        width: parent.width
+                        spacing: 8
+
+                        MaterialIcon {
+                            name: voidRay.xrayInstalled ? "check_circle" : "error_outline"
+                            iconSize: 16
+                            color: voidRay.xrayInstalled ? StarRayTheme.success : StarRayTheme.warning
+                        }
+                        Column {
+                            Layout.fillWidth: true
+                            spacing: 1
+                            Text { text: "Xray-core"; font.family: StarRayTheme.fontSans; font.pixelSize: 13; font.weight: Font.DemiBold; color: StarRayTheme.textOnSurface }
+                            Text {
+                                width: parent.width
+                                text: voidRay.xrayInstalled ? voidRay.xrayVersionText : "Not installed"
+                                font.family: StarRayTheme.fontMono
+                                font.pixelSize: 10
+                                color: StarRayTheme.textOnSurfaceVariant
+                                elide: Text.ElideRight
+                            }
+                        }
+                        Rectangle {
+                            height: 28
+                            width: xrInstLbl.implicitWidth + 20
+                            radius: height / 2
+                            color: voidRay.xrayInstalled ? StarRayTheme.surfaceContainerHigh : StarRayTheme.primary
+                            border.width: voidRay.xrayInstalled ? 1 : 0
+                            border.color: StarRayTheme.outline
+                            Text {
+                                id: xrInstLbl
+                                anchors.centerIn: parent
+                                text: voidRay.xrayInstalled ? "Update" : "Install"
+                                font.family: StarRayTheme.fontSans
+                                font.pixelSize: 11
+                                font.weight: Font.DemiBold
+                                color: voidRay.xrayInstalled ? StarRayTheme.textOnSurface : StarRayTheme.textOnPrimary
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    proxySheet.close()
+                                    root.requestCoreInstall("xray")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
             Rectangle {
                 width: parent.width; height: 44; radius: StarRayTheme.radiusDefault; color: StarRayTheme.primary

@@ -13,8 +13,10 @@ depends=(
     'qt6-wayland'
 )
 optdepends=(
-    'sing-box: sing-box VPN core engine'
-    'xray: Xray-core VPN engine'
+    'sing-box: sing-box VPN core engine (can also be installed from inside VoidRay)'
+    'xray: Xray-core VPN engine (can also be installed from inside VoidRay)'
+    'polkit: graphical administrator prompt for TUN Mode'
+    'libcap: one-time CAP_NET_ADMIN grant for passwordless TUN Mode'
 )
 makedepends=(
     'cmake'

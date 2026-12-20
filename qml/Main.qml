@@ -15,6 +15,16 @@ ApplicationWindow {
 
     property int currentTab: 0 // 0=Home, 1=Profiles, 2=Settings
     property bool showingStatistics: false
+    property bool startupPromptShown: false
+
+    Component.onCompleted: {
+        if (!voidRay.activeCoreInstalled && !startupPromptShown) {
+            startupPromptShown = true
+            Qt.callLater(function() {
+                coreInstallDialog.openFor("", "startup")
+            })
+        }
+    }
 
     onClosing: function(close) {
         if (voidRay.closeToTray) {
@@ -35,6 +45,12 @@ ApplicationWindow {
             window.showingStatistics = false
             window.currentTab = 1
         }
+        function onCoreInstallPromptRequested(engineKey, reason) {
+            coreInstallDialog.openFor(engineKey, reason)
+        }
+        function onTunPermissionPromptRequested(passwordMode, reason, autoConnectAfter) {
+            tunPermissionDialog.openPrompt(passwordMode, reason, autoConnectAfter)
+        }
     }
 
     ColumnLayout {
@@ -51,6 +67,7 @@ ApplicationWindow {
                 visible: !window.showingStatistics && window.currentTab === 0
                 onNavigateToProfiles: window.currentTab = 1
                 onNavigateToStatistics: window.showingStatistics = true
+                onRequestCoreInstall: function(target) { coreInstallDialog.openFor(target, "manual") }
             }
 
             ProfilesScreen {
@@ -61,6 +78,7 @@ ApplicationWindow {
             SettingsScreen {
                 anchors.fill: parent
                 visible: !window.showingStatistics && window.currentTab === 2
+                onRequestCoreInstall: function(target) { coreInstallDialog.openFor(target, "manual") }
             }
 
             StatisticsScreen {
@@ -88,5 +106,13 @@ ApplicationWindow {
                 window.currentTab = idx
             }
         }
+    }
+
+    CoreInstallDialog {
+        id: coreInstallDialog
+    }
+
+    TunPermissionDialog {
+        id: tunPermissionDialog
     }
 }

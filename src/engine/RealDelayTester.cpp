@@ -134,6 +134,7 @@ void RealDelayTester::testBatch(
                 }
 
                 QProcess proc;
+                proc.setProcessEnvironment(CoreProcessManager::cleanHostEnvironment());
                 proc.start(singBoxBin, {QStringLiteral("run"), QStringLiteral("-c"), cfgPath});
                 const bool started = proc.waitForStarted(1500);
                 if (started) {
