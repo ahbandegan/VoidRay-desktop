@@ -28,3 +28,17 @@ ctest --test-dir build --output-on-failure
 # Launch VoidRay Desktop
 ./build/voidray
 ```
+
+## Installing on Arch Linux (AUR)
+
+```bash
+yay -S voidray
+# or
+paru -S voidray
+```
+
+Package page: https://aur.archlinux.org/packages/voidray
+
+## License
+
+MIT License — see [LICENSE](LICENSE).

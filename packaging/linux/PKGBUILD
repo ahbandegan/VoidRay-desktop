@@ -4,7 +4,7 @@ pkgver=1.0.0
 pkgrel=1
 pkgdesc="Privacy-focused multi-protocol VPN desktop client supporting sing-box and Xray-core"
 arch=('x86_64')
-url="https://github.com/amirhesambandegan/VoidRay"
+url="https://github.com/ahbandegan/VoidRay"
 license=('MIT')
 depends=(
     'qt6-base'
@@ -33,5 +33,9 @@ build() {
 }
 
 package() {
+    local src_root="${VOIDRAY_DESKTOP_SRC:-${startdir}/../..}"
     DESTDIR="${pkgdir}" cmake --install "${srcdir}/build"
+    if [ -f "${src_root}/LICENSE" ]; then
+        install -Dm644 "${src_root}/LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+    fi
 }
