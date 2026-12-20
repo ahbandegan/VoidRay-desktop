@@ -1,6 +1,6 @@
 param(
     [string]$Version = "1.0.0",
-    [string]$QtDir = $env:Qt6_DIR,
+    [string]$QtDir = "",
     [switch]$SkipTests,
     [switch]$SkipInstaller
 )
@@ -15,7 +15,22 @@ $StageName  = "voidray-$Version-windows-x64"
 $StageDir   = Join-Path $DistDir $StageName
 
 if (-not $QtDir) {
-    throw "Qt6_DIR is not set. Pass -QtDir or set Qt6_DIR environment variable."
+    if ($env:QT_ROOT_DIR) {
+        $QtDir = $env:QT_ROOT_DIR
+    } elseif ($env:Qt6_DIR) {
+        $QtDir = $env:Qt6_DIR
+    } elseif ($env:Qt6_Dir) {
+        $QtDir = $env:Qt6_Dir
+    } else {
+        $foundDeploy = Get-Command windeployqt.exe -ErrorAction SilentlyContinue
+        if ($foundDeploy) {
+            $QtDir = Split-Path -Parent (Split-Path -Parent $foundDeploy.Source)
+        }
+    }
+}
+
+if (-not $QtDir) {
+    throw "Qt root directory is not set. Pass -QtDir or set QT_ROOT_DIR / Qt6_DIR environment variable."
 }
 
 $QtBin = Join-Path $QtDir "bin"
