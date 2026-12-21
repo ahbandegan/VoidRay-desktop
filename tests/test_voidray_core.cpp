@@ -1,5 +1,6 @@
 #include <QtTest>
 
+#include "controller/VoidRayController.h"
 #include "core/Formatters.h"
 #include "core/MaterialIconRenderer.h"
 #include "core/Models.h"
@@ -345,7 +346,8 @@ private slots:
 
     void testMaterialIconRendererAllIcons() {
         const QStringList icons = MaterialIconRenderer::allIconNames();
-        QVERIFY(icons.size() >= 49);
+        QVERIFY(icons.size() >= 50);
+        QVERIFY(icons.contains(QStringLiteral("update")));
         for (const QString& name : icons) {
             const QImage img = MaterialIconRenderer::render(name, QColor(QStringLiteral("#06D6F0")), 32);
             QVERIFY2(!img.isNull(), qPrintable(QStringLiteral("Null image for icon: %1").arg(name)));
@@ -372,6 +374,43 @@ private slots:
         QVERIFY2(batch.ok, qPrintable(batch.error));
         QCOMPARE(batch.profiles.size(), 1);
         QCOMPARE(batch.profiles.first().name, QStringLiteral("BOM Node"));
+    }
+
+    void testDeepLinkParsing() {
+        const auto settings = VoidRayController::parseDeepLink(QStringLiteral("voidray://settings"));
+        QCOMPARE(settings.kind, DeepLinkKind::Settings);
+
+        const auto connectAction = VoidRayController::parseDeepLink(QStringLiteral("VOIDRAY://connect"));
+        QCOMPARE(connectAction.kind, DeepLinkKind::Connect);
+
+        const auto importQuery = VoidRayController::parseDeepLink(
+            QStringLiteral("voidray://import?url=vless%3A%2F%2F1111%40de.example.com%3A443%3Fsecurity%3Dtls%23DE%20Node"));
+        QCOMPARE(importQuery.kind, DeepLinkKind::ImportConfig);
+        QCOMPARE(importQuery.payload, QStringLiteral("vless://1111@de.example.com:443?security=tls#DE Node"));
+
+        const auto importPath = VoidRayController::parseDeepLink(
+            QStringLiteral("voidray://import/vless://1111@de.example.com:443?security=tls#DE%20Node"));
+        QCOMPARE(importPath.kind, DeepLinkKind::ImportConfig);
+        QCOMPARE(importPath.payload, QStringLiteral("vless://1111@de.example.com:443?security=tls#DE%20Node"));
+
+        const auto subQuery = VoidRayController::parseDeepLink(
+            QStringLiteral("voidray://sub?url=https%3A%2F%2Fexample.com%2Fsub%3Ftoken%3Dabc%23My%20Sub"));
+        QCOMPARE(subQuery.kind, DeepLinkKind::AddSubscription);
+        QCOMPARE(subQuery.payload, QStringLiteral("https://example.com/sub?token=abc#My Sub"));
+
+        const auto subPath = VoidRayController::parseDeepLink(
+            QStringLiteral("voidray://sub/https://example.com/sub?token=abc#MySub"));
+        QCOMPARE(subPath.kind, DeepLinkKind::AddSubscription);
+        QCOMPARE(subPath.payload, QStringLiteral("https://example.com/sub?token=abc#MySub"));
+
+        const auto emptyImport = VoidRayController::parseDeepLink(QStringLiteral("voidray://import"));
+        QCOMPARE(emptyImport.kind, DeepLinkKind::None);
+
+        const auto invalidScheme = VoidRayController::parseDeepLink(QStringLiteral("https://example.com/settings"));
+        QCOMPARE(invalidScheme.kind, DeepLinkKind::None);
+
+        const auto unknownHost = VoidRayController::parseDeepLink(QStringLiteral("voidray://unknown"));
+        QCOMPARE(unknownHost.kind, DeepLinkKind::None);
     }
 };
 

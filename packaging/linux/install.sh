@@ -25,7 +25,7 @@ EOF
 chmod +x "${BIN_DIR}/voidray"
 
 cp "${SCRIPT_DIR}/share/icons/hicolor/512x512/apps/voidray.png" "${ICON_DIR}/voidray.png"
-sed "s|^Exec=voidray$|Exec=${BIN_DIR}/voidray|" \
+sed "s|^Exec=voidray|Exec=${BIN_DIR}/voidray|" \
     "${SCRIPT_DIR}/share/applications/voidray.desktop" > "${APP_DIR}/voidray.desktop"
 
 if command -v update-desktop-database >/dev/null 2>&1; then

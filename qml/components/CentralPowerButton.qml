@@ -20,19 +20,27 @@ Item {
         return "Connect"
     }
 
+    property color ringStartColor: isConnected ? StarRayTheme.textOnSuccessContainer : StarRayTheme.primary
+    property color ringEndColor: isConnected ? StarRayTheme.success : StarRayTheme.secondary
+    property color labelColor: isConnected ? StarRayTheme.success : StarRayTheme.textOnSurface
+
+    Behavior on ringStartColor { ColorAnimation { duration: StarRayTheme.animDuration } }
+    Behavior on ringEndColor { ColorAnimation { duration: StarRayTheme.animDuration } }
+    Behavior on labelColor { ColorAnimation { duration: StarRayTheme.animDuration } }
+
     width: 176
     height: 176
     scale: mouseArea.pressed ? 0.97 : 1.0
     Behavior on scale { NumberAnimation { duration: StarRayTheme.animDuration; easing.type: Easing.OutCubic } }
 
-    // Outer cyan -> blue gradient ring (exact match to Android CentralPowerButton)
+    // Outer gradient ring (cyan -> blue idle, mint -> emerald when connected, matching Android CentralPowerButton)
     Rectangle {
         anchors.fill: parent
         radius: width / 2
         gradient: Gradient {
             orientation: Gradient.Horizontal
-            GradientStop { position: 0.0; color: StarRayTheme.primary }
-            GradientStop { position: 1.0; color: StarRayTheme.secondary }
+            GradientStop { position: 0.0; color: root.ringStartColor }
+            GradientStop { position: 1.0; color: root.ringEndColor }
         }
         rotation: 45
     }
@@ -58,9 +66,9 @@ Item {
                 visible: !root.isTransitioning
                 name: "power"
                 iconSize: 44
-                color: (root.isConnected || root.isTransitioning)
-                    ? StarRayTheme.primary
-                    : StarRayTheme.textOnSurfaceVariant
+                color: root.isConnected
+                    ? StarRayTheme.success
+                    : (root.isTransitioning ? StarRayTheme.primary : StarRayTheme.textOnSurfaceVariant)
             }
 
             // Smooth circular spinner (when connecting/disconnecting)
@@ -107,7 +115,7 @@ Item {
                 font.family: StarRayTheme.fontSans
                 font.pixelSize: 14
                 font.weight: Font.DemiBold
-                color: StarRayTheme.textOnSurface
+                color: root.labelColor
             }
         }
     }

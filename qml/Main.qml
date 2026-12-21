@@ -45,6 +45,10 @@ ApplicationWindow {
             window.showingStatistics = false
             window.currentTab = 1
         }
+        function onNavigateToSettingsRequested() {
+            window.showingStatistics = false
+            window.currentTab = 2
+        }
         function onCoreInstallPromptRequested(engineKey, reason) {
             coreInstallDialog.openFor(engineKey, reason)
         }

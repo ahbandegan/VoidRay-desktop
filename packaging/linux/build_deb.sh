@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DESKTOP_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
-VERSION="1.0.0"
+VERSION="1.1.0"
 HOST_ARCH="$(uname -m)"
 DEB_ARCH="amd64"
 [ "${HOST_ARCH}" = "aarch64" ] && DEB_ARCH="arm64"

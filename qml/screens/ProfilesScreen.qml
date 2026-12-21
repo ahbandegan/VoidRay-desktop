@@ -52,45 +52,191 @@ Item {
                     }
                 }
 
-                // Ping All pill button
-                Rectangle {
-                    visible: voidRay.totalConnectableCount > 0
-                    height: 32
-                    width: pingRow.implicitWidth + 24
-                    radius: height / 2
-                    color: pingAllMouse.containsMouse ? StarRayTheme.surfaceContainerHigh : StarRayTheme.surface
-                    border.width: 1
-                    border.color: StarRayTheme.outlineVariant
+                // Overflow Actions Menu Button (matches Android ProfilesScreen MoreVert menu)
+                Item {
+                    width: 40
+                    height: 40
 
-                    Row {
-                        id: pingRow
-                        anchors.centerIn: parent
-                        spacing: 6
-
-                        MaterialIcon {
-                            anchors.verticalCenter: parent.verticalCenter
-                            name: voidRay.isTestingAll ? "sync" : "network_check"
-                            iconSize: 16
-                            color: StarRayTheme.primary
-                        }
-
-                        Text {
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: voidRay.isTestingAll ? "Testing..." : "Ping All"
-                            font.family: StarRayTheme.fontSans
-                            font.pixelSize: 12
-                            font.weight: Font.Medium
-                            color: StarRayTheme.textOnSurface
-                        }
+                    StarRayCircleIconButton {
+                        anchors.fill: parent
+                        buttonSize: 40
+                        iconName: "more_vert"
+                        iconSize: 20
+                        iconColor: StarRayTheme.textOnSurface
+                        containerColor: "transparent"
+                        onClicked: actionsMenu.open()
                     }
 
-                    MouseArea {
-                        id: pingAllMouse
-                        anchors.fill: parent
-                        enabled: !voidRay.isTestingAll
-                        hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
-                        onClicked: voidRay.pingAllProfiles()
+                    Menu {
+                        id: actionsMenu
+                        width: 214
+                        x: parent.width - width
+                        y: parent.height + 6
+                        topPadding: 6
+                        bottomPadding: 6
+                        background: Rectangle {
+                            color: StarRayTheme.surfaceContainerHigh
+                            radius: StarRayTheme.radiusDefault
+                            border.width: 1
+                            border.color: StarRayTheme.outline
+                        }
+
+                        MenuItem {
+                            enabled: !voidRay.isTestingAll
+                            implicitHeight: 40
+                            background: Rectangle {
+                                color: parent.highlighted ? StarRayTheme.surfaceContainer : "transparent"
+                                radius: StarRayTheme.radiusSm
+                            }
+                            contentItem: Row {
+                                spacing: 10
+                                MaterialIcon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    name: voidRay.isTestingAll ? "sync" : "network_check"
+                                    iconSize: 17
+                                    color: StarRayTheme.primary
+                                }
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: voidRay.isTestingAll ? "Testing..." : "Ping All"
+                                    font.family: StarRayTheme.fontSans
+                                    font.pixelSize: 13
+                                    font.weight: Font.Medium
+                                    color: StarRayTheme.textOnSurface
+                                }
+                            }
+                            onTriggered: voidRay.pingAllProfiles()
+                        }
+
+                        MenuItem {
+                            implicitHeight: 40
+                            background: Rectangle {
+                                color: parent.highlighted ? StarRayTheme.surfaceContainer : "transparent"
+                                radius: StarRayTheme.radiusSm
+                            }
+                            contentItem: Row {
+                                spacing: 10
+                                MaterialIcon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    name: "content_paste"
+                                    iconSize: 17
+                                    color: StarRayTheme.primary
+                                }
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "Clipboard"
+                                    font.family: StarRayTheme.fontSans
+                                    font.pixelSize: 13
+                                    font.weight: Font.Medium
+                                    color: StarRayTheme.textOnSurface
+                                }
+                            }
+                            onTriggered: voidRay.importFromClipboard()
+                        }
+
+                        MenuItem {
+                            implicitHeight: 40
+                            background: Rectangle {
+                                color: parent.highlighted ? StarRayTheme.surfaceContainer : "transparent"
+                                radius: StarRayTheme.radiusSm
+                            }
+                            contentItem: Row {
+                                spacing: 10
+                                MaterialIcon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    name: "link"
+                                    iconSize: 17
+                                    color: StarRayTheme.primary
+                                }
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "Import URL"
+                                    font.family: StarRayTheme.fontSans
+                                    font.pixelSize: 13
+                                    font.weight: Font.Medium
+                                    color: StarRayTheme.textOnSurface
+                                }
+                            }
+                            onTriggered: importUrlDialog.open()
+                        }
+
+                        MenuItem {
+                            implicitHeight: 40
+                            background: Rectangle {
+                                color: parent.highlighted ? StarRayTheme.surfaceContainer : "transparent"
+                                radius: StarRayTheme.radiusSm
+                            }
+                            contentItem: Row {
+                                spacing: 10
+                                MaterialIcon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    name: "upload_file"
+                                    iconSize: 17
+                                    color: StarRayTheme.primary
+                                }
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "Import File"
+                                    font.family: StarRayTheme.fontSans
+                                    font.pixelSize: 13
+                                    font.weight: Font.Medium
+                                    color: StarRayTheme.textOnSurface
+                                }
+                            }
+                            onTriggered: fileDialog.open()
+                        }
+
+                        MenuItem {
+                            implicitHeight: 40
+                            background: Rectangle {
+                                color: parent.highlighted ? StarRayTheme.surfaceContainer : "transparent"
+                                radius: StarRayTheme.radiusSm
+                            }
+                            contentItem: Row {
+                                spacing: 10
+                                MaterialIcon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    name: "playlist_add"
+                                    iconSize: 17
+                                    color: StarRayTheme.primary
+                                }
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "Add Sub"
+                                    font.family: StarRayTheme.fontSans
+                                    font.pixelSize: 13
+                                    font.weight: Font.Medium
+                                    color: StarRayTheme.textOnSurface
+                                }
+                            }
+                            onTriggered: addSubDialog.open()
+                        }
+
+                        MenuItem {
+                            implicitHeight: 40
+                            background: Rectangle {
+                                color: parent.highlighted ? StarRayTheme.surfaceContainer : "transparent"
+                                radius: StarRayTheme.radiusSm
+                            }
+                            contentItem: Row {
+                                spacing: 10
+                                MaterialIcon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    name: "update"
+                                    iconSize: 17
+                                    color: StarRayTheme.primary
+                                }
+                                Text {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: "Update Subscriptions"
+                                    font.family: StarRayTheme.fontSans
+                                    font.pixelSize: 13
+                                    font.weight: Font.Medium
+                                    color: StarRayTheme.textOnSurface
+                                }
+                            }
+                            onTriggered: voidRay.updateAllSubscriptions(false)
+                        }
                     }
                 }
             }
@@ -112,52 +258,10 @@ Item {
                 width: Math.min(parent.width - StarRayTheme.pageMargin * 2, 600)
                 spacing: StarRayTheme.gutterMd
 
-                // 4-Column Quick Import Actions Grid (exact match to Android)
-                RowLayout {
+                // Top anchor spacer (quick import actions consolidated into header overflow menu)
+                Item {
                     width: parent.width
-                    spacing: StarRayTheme.gutterSm
-
-                    Repeater {
-                        model: [
-                            { icon: "content_paste", label: "Clipboard", action: "clipboard" },
-                            { icon: "link", label: "Import URL", action: "url" },
-                            { icon: "upload_file", label: "Import File", action: "file" },
-                            { icon: "playlist_add", label: "Add Sub", action: "sub" }
-                        ]
-
-                        StarRayCard {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: 68
-                            clickable: true
-                            onClicked: {
-                                if (modelData.action === "clipboard") voidRay.importFromClipboard()
-                                else if (modelData.action === "url") importUrlDialog.open()
-                                else if (modelData.action === "file") fileDialog.open()
-                                else if (modelData.action === "sub") addSubDialog.open()
-                            }
-
-                            Column {
-                                anchors.centerIn: parent
-                                spacing: 5
-
-                                MaterialIcon {
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    name: modelData.icon
-                                    iconSize: 22
-                                    color: StarRayTheme.primary
-                                }
-
-                                Text {
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    text: modelData.label
-                                    font.family: StarRayTheme.fontSans
-                                    font.pixelSize: 11
-                                    font.weight: Font.Medium
-                                    color: StarRayTheme.textOnSurface
-                                }
-                            }
-                        }
-                    }
+                    height: StarRayTheme.gutterSm
                 }
 
                 // Active Subscription Banners (with Quota Progress Bar)

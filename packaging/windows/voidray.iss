@@ -1,8 +1,8 @@
 #ifndef AppVersion
-  #define AppVersion "1.0.0"
+  #define AppVersion "1.1.0"
 #endif
 #ifndef StageDir
-  #define StageDir "..\..\dist\voidray-1.0.0-windows-x64"
+  #define StageDir "..\..\dist\voidray-1.1.0-windows-x64"
 #endif
 #ifndef OutputDir
   #define OutputDir "..\..\dist"
@@ -45,6 +45,12 @@ Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs c
 Name: "{group}\VoidRay"; Filename: "{app}\voidray.exe"; IconFilename: "{app}\voidray.exe"
 Name: "{group}\Uninstall VoidRay"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\VoidRay"; Filename: "{app}\voidray.exe"; IconFilename: "{app}\voidray.exe"; Tasks: desktopicon
+
+[Registry]
+Root: HKA; Subkey: "Software\Classes\voidray"; ValueType: string; ValueName: ""; ValueData: "URL:VoidRay Protocol"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\voidray"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKA; Subkey: "Software\Classes\voidray\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\voidray.exe,0"
+Root: HKA; Subkey: "Software\Classes\voidray\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\voidray.exe"" ""%1"""
 
 [Run]
 Filename: "{app}\voidray.exe"; Description: "{cm:LaunchProgram,VoidRay}"; Flags: nowait postinstall skipifsilent

@@ -1,6 +1,6 @@
 # Maintainer: VoidRay Team
 pkgname=voidray
-pkgver=1.0.0
+pkgver=1.1.0
 pkgrel=1
 pkgdesc="Privacy-focused multi-protocol VPN desktop client supporting sing-box and Xray-core"
 arch=('x86_64')

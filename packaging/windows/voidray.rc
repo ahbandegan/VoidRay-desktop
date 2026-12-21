@@ -3,8 +3,8 @@
 IDI_ICON1 ICON "../../resources/icons/voidray.ico"
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 1,0,0,0
- PRODUCTVERSION 1,0,0,0
+ FILEVERSION 1,1,0,0
+ PRODUCTVERSION 1,1,0,0
  FILEFLAGSMASK 0x3fL
 #ifdef _DEBUG
  FILEFLAGS VS_FF_DEBUG
@@ -21,11 +21,11 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "VoidRay"
             VALUE "FileDescription", "VoidRay Multi-Protocol VPN Client"
-            VALUE "FileVersion", "1.0.0.0"
+            VALUE "FileVersion", "1.1.0.0"
             VALUE "InternalName", "voidray"
             VALUE "OriginalFilename", "voidray.exe"
             VALUE "ProductName", "VoidRay"
-            VALUE "ProductVersion", "1.0.0"
+            VALUE "ProductVersion", "1.1.0"
         END
     END
     BLOCK "VarFileInfo"

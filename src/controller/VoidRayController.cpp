@@ -11,9 +11,12 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QLocale>
+#include <QPointer>
 #include <QSysInfo>
 #include <QUrl>
+#include <QUrlQuery>
 #include <algorithm>
+#include <memory>
 
 namespace VoidRay {
 
@@ -106,6 +109,13 @@ bool VoidRayController::initialize() {
 
     if (m_settings.autoConnectOnLaunch && hasSelectedProfile()) {
         QTimer::singleShot(400, this, &VoidRayController::connectVpn);
+    }
+
+    if (!m_hasAutoUpdatedSubs && !m_allProfiles.isEmpty() && !m_allSubscriptions.isEmpty()) {
+        m_hasAutoUpdatedSubs = true;
+        QTimer::singleShot(500, this, [this]() {
+            updateAllSubscriptions(true);
+        });
     }
     return true;
 }
@@ -532,11 +542,18 @@ void VoidRayController::importSmart(const QString& rawText, const QString& fallb
         (trimmed.startsWith(QStringLiteral("https://"), Qt::CaseInsensitive) ||
          trimmed.startsWith(QStringLiteral("http://"), Qt::CaseInsensitive))) {
         const QUrl u(trimmed);
-        const QString defaultName = !fallbackName.trimmed().isEmpty()
-            ? fallbackName.trimmed()
-            : (!u.host().isEmpty() ? u.host() : QStringLiteral("Subscription"));
-        addSubscription(defaultName, trimmed, true);
-        return;
+        const bool isHttpProxyLink = trimmed.startsWith(QStringLiteral("http://"), Qt::CaseInsensitive) &&
+            !u.userInfo().isEmpty() &&
+            (u.path().isEmpty() || u.path() == QStringLiteral("/")) &&
+            !u.hasQuery();
+        if (!isHttpProxyLink && !u.host().isEmpty()) {
+            const QString fragmentName = u.fragment(QUrl::FullyDecoded).trimmed();
+            const QString defaultName = !fallbackName.trimmed().isEmpty()
+                ? fallbackName.trimmed()
+                : (!fragmentName.isEmpty() ? fragmentName : u.host());
+            addSubscription(defaultName, trimmed, true);
+            return;
+        }
     }
 
     const DecodedProfilesBatch batch = SubscriptionDecoder::decode(
@@ -606,9 +623,10 @@ void VoidRayController::addSubscription(const QString& name, const QString& url,
 
     Subscription sub;
     const QUrl parsed(trimmedUrl);
+    const QString fragmentName = parsed.fragment(QUrl::FullyDecoded).trimmed();
     sub.name = !name.trimmed().isEmpty()
         ? name.trimmed()
-        : (!parsed.host().isEmpty() ? parsed.host() : QStringLiteral("Subscription"));
+        : (!fragmentName.isEmpty() ? fragmentName : (!parsed.host().isEmpty() ? parsed.host() : QStringLiteral("Subscription")));
     sub.url = trimmedUrl;
     sub.autoUpdate = autoUpdate;
     sub.updateIntervalHours = Constants::DefaultSubscriptionUpdateIntervalHours;
@@ -622,33 +640,228 @@ void VoidRayController::refreshSubscription(const QString& subId) {
     fetchAndApplySubscription(*subOpt, false);
 }
 
-void VoidRayController::fetchAndApplySubscription(const Subscription& sub, bool isNew) {
+void VoidRayController::updateAllSubscriptions(bool silent) {
+    QStringList targetIds;
+    QSet<QString> seen;
+    for (const auto& sub : m_allSubscriptions) {
+        if (sub.id.isEmpty() || seen.contains(sub.id) || m_refreshingSubIds.contains(sub.id)) {
+            continue;
+        }
+        seen.insert(sub.id);
+        targetIds.append(sub.id);
+    }
+
+    if (targetIds.isEmpty()) {
+        if (!silent && m_allSubscriptions.isEmpty()) {
+            emit toastMessage(QStringLiteral("No subscriptions to update"));
+        }
+        return;
+    }
+
+    for (const QString& id : targetIds) {
+        m_refreshingSubIds.insert(id);
+    }
+    m_isBusy = true;
+    rebuildProfileCaches();
+    emit busyChanged();
+    emit profilesChanged();
+
+    if (!silent) {
+        emit toastMessage(QStringLiteral("Updating subscriptions..."));
+    }
+
+    struct BatchUpdateState {
+        QStringList queue;
+        int nextIndex = 0;
+        int inFlight = 0;
+        int maxConcurrency = 2;
+        int successCount = 0;
+        int totalProfiles = 0;
+        bool silent = false;
+    };
+
+    auto state = std::make_shared<BatchUpdateState>();
+    state->queue = targetIds;
+    state->silent = silent;
+
+    auto pump = std::make_shared<std::function<void()>>();
+    QPointer<VoidRayController> self(this);
+
+    *pump = [self, state, pump]() {
+        if (!self) return;
+
+        while (state->inFlight < state->maxConcurrency && state->nextIndex < state->queue.size()) {
+            const QString subId = state->queue[state->nextIndex++];
+            const auto subOpt = self->m_db.getSubscriptionById(subId);
+            if (!subOpt.has_value()) {
+                self->m_refreshingSubIds.remove(subId);
+                self->m_isBusy = !self->m_refreshingSubIds.isEmpty();
+                self->rebuildProfileCaches();
+                emit self->busyChanged();
+                emit self->profilesChanged();
+                continue;
+            }
+
+            state->inFlight++;
+            self->fetchAndApplySubscription(
+                *subOpt,
+                false,
+                true,
+                [self, state, pump](bool ok, int profileCount) {
+                    if (!self) return;
+                    state->inFlight--;
+                    if (ok) {
+                        state->successCount++;
+                        state->totalProfiles += profileCount;
+                    }
+                    (*pump)();
+                });
+        }
+
+        if (state->inFlight == 0 && state->nextIndex >= state->queue.size()) {
+            const int totalTargets = state->queue.size();
+            const int failedCount = totalTargets - state->successCount;
+            QString summary;
+            if (failedCount == 0) {
+                summary = QStringLiteral("Updated %1 subscription(s) (%2 profiles)")
+                    .arg(state->successCount)
+                    .arg(state->totalProfiles);
+            } else if (state->successCount == 0) {
+                summary = QStringLiteral("Failed to update %1 subscription(s)").arg(totalTargets);
+            } else {
+                summary = QStringLiteral("Updated %1/%2 subscriptions (%3 profiles)")
+                    .arg(state->successCount)
+                    .arg(totalTargets)
+                    .arg(state->totalProfiles);
+            }
+
+            VoidRayLogger::instance().i(QStringLiteral("Subscription"), summary);
+            if (!state->silent) {
+                emit self->toastMessage(summary);
+            }
+            *pump = nullptr;
+        }
+    };
+
+    (*pump)();
+}
+
+DeepLinkAction VoidRayController::parseDeepLink(const QString& rawUrl) {
+    const QString trimmed = rawUrl.trimmed();
+    if (trimmed.isEmpty()) return {};
+
+    const QUrl uri(trimmed);
+    if (!uri.isValid() || uri.scheme().compare(QStringLiteral("voidray"), Qt::CaseInsensitive) != 0) {
+        return {};
+    }
+
+    const QString host = uri.host().toLower();
+    if (host == QStringLiteral("settings")) {
+        return {DeepLinkKind::Settings, QString()};
+    }
+    if (host == QStringLiteral("connect")) {
+        return {DeepLinkKind::Connect, QString()};
+    }
+    if (host == QStringLiteral("import") || host == QStringLiteral("sub")) {
+        const QUrlQuery query(uri);
+        QString target;
+        if (query.hasQueryItem(QStringLiteral("url"))) {
+            target = query.queryItemValue(QStringLiteral("url"), QUrl::FullyDecoded).trimmed();
+        } else {
+            const qsizetype schemeEnd = trimmed.indexOf(QStringLiteral("://"));
+            if (schemeEnd >= 0) {
+                const qsizetype pathStart = trimmed.indexOf(QLatin1Char('/'), schemeEnd + 3);
+                if (pathStart >= 0 && pathStart + 1 < trimmed.size()) {
+                    target = trimmed.mid(pathStart + 1).trimmed();
+                    if (target.contains(QStringLiteral("%3A%2F%2F"), Qt::CaseInsensitive)) {
+                        target = QUrl::fromPercentEncoding(target.toUtf8()).trimmed();
+                    }
+                }
+            }
+        }
+        if (target.isEmpty()) {
+            return {};
+        }
+        return {
+            host == QStringLiteral("import") ? DeepLinkKind::ImportConfig : DeepLinkKind::AddSubscription,
+            target
+        };
+    }
+
+    return {};
+}
+
+bool VoidRayController::handleDeepLink(const QString& rawUrl) {
+    const DeepLinkAction action = parseDeepLink(rawUrl);
+    if (action.kind == DeepLinkKind::None) {
+        return false;
+    }
+
+    VoidRayLogger::instance().i(QStringLiteral("DeepLink"), QStringLiteral("Received voidray:// deep link"));
+
+    switch (action.kind) {
+    case DeepLinkKind::Settings:
+        emit navigateToSettingsRequested();
+        return true;
+    case DeepLinkKind::Connect:
+        connectVpn();
+        return true;
+    case DeepLinkKind::ImportConfig:
+        emit navigateToProfilesRequested();
+        importSmart(action.payload);
+        return true;
+    case DeepLinkKind::AddSubscription: {
+        emit navigateToProfilesRequested();
+        const QString inferredName = QUrl(action.payload).fragment(QUrl::FullyDecoded).trimmed();
+        addSubscription(inferredName, action.payload, true);
+        return true;
+    }
+    case DeepLinkKind::None:
+        break;
+    }
+    return false;
+}
+
+void VoidRayController::fetchAndApplySubscription(
+    const Subscription& sub,
+    bool isNew,
+    bool silent,
+    std::function<void(bool, int)> onDone) {
     m_isBusy = true;
     m_refreshingSubIds.insert(sub.id);
     rebuildProfileCaches();
     emit busyChanged();
     emit profilesChanged();
 
-    m_fetcher.fetch(sub.url, [this, sub, isNew](SubscriptionFetchResponse res) {
-        m_refreshingSubIds.remove(sub.id);
-        m_isBusy = !m_refreshingSubIds.isEmpty();
+    QPointer<VoidRayController> self(this);
+    m_fetcher.fetch(sub.url, [self, sub, isNew, silent, onDone = std::move(onDone)](SubscriptionFetchResponse res) {
+        if (!self) return;
+
+        self->m_refreshingSubIds.remove(sub.id);
+        self->m_isBusy = !self->m_refreshingSubIds.isEmpty();
 
         if (!res.ok) {
             VoidRayLogger::instance().e(QStringLiteral("Subscription"), res.error);
-            rebuildProfileCaches();
-            emit busyChanged();
-            emit profilesChanged();
-            emit toastMessage(res.error);
+            self->rebuildProfileCaches();
+            emit self->busyChanged();
+            emit self->profilesChanged();
+            if (!silent) {
+                emit self->toastMessage(res.error);
+            }
+            if (onDone) onDone(false, 0);
             return;
         }
 
         const DecodedProfilesBatch batch = SubscriptionDecoder::decode(
-            res.body, m_settings.selectedEngine, sub.id);
+            res.body, self->m_settings.selectedEngine, sub.id);
         if (!batch.ok) {
-            rebuildProfileCaches();
-            emit busyChanged();
-            emit profilesChanged();
-            emit toastMessage(batch.error);
+            self->rebuildProfileCaches();
+            emit self->busyChanged();
+            emit self->profilesChanged();
+            if (!silent) {
+                emit self->toastMessage(batch.error);
+            }
+            if (onDone) onDone(false, 0);
             return;
         }
 
@@ -669,14 +882,17 @@ void VoidRayController::fetchAndApplySubscription(const Subscription& sub, bool 
         }
         updated.profileCount = connectableCount > 0 ? connectableCount : batch.profiles.size();
 
-        if (!m_db.upsertSubscription(updated) ||
-            !m_db.deleteProfilesBySubscription(updated.id) ||
-            !m_db.upsertProfiles(batch.profiles)) {
+        if (!self->m_db.upsertSubscription(updated) ||
+            !self->m_db.deleteProfilesBySubscription(updated.id) ||
+            !self->m_db.upsertProfiles(batch.profiles)) {
             VoidRayLogger::instance().e(QStringLiteral("Subscription"), QStringLiteral("Failed to save synced subscription to database"));
-            rebuildProfileCaches();
-            emit busyChanged();
-            emit profilesChanged();
-            emit toastMessage(QStringLiteral("Failed to save subscription to database"));
+            self->rebuildProfileCaches();
+            emit self->busyChanged();
+            emit self->profilesChanged();
+            if (!silent) {
+                emit self->toastMessage(QStringLiteral("Failed to save subscription to database"));
+            }
+            if (onDone) onDone(false, 0);
             return;
         }
 
@@ -684,9 +900,12 @@ void VoidRayController::fetchAndApplySubscription(const Subscription& sub, bool 
             QStringLiteral("Subscription"),
             QStringLiteral("Synced '%1' (%2 configs)").arg(updated.name).arg(updated.profileCount));
 
-        reloadAllData();
-        emit busyChanged();
-        emit toastMessage(QStringLiteral("Synced '%1' (%2 configs)").arg(updated.name).arg(updated.profileCount));
+        self->reloadAllData();
+        emit self->busyChanged();
+        if (!silent) {
+            emit self->toastMessage(QStringLiteral("Synced '%1' (%2 configs)").arg(updated.name).arg(updated.profileCount));
+        }
+        if (onDone) onDone(true, updated.profileCount);
     });
 }
 
@@ -775,12 +994,16 @@ void VoidRayController::pingAllProfiles() {
         targets.append(p);
         m_testingProfileIds.insert(p.id);
     }
-    if (targets.isEmpty()) return;
+    if (targets.isEmpty()) {
+        emit toastMessage(QStringLiteral("No profiles to ping"));
+        return;
+    }
 
     m_isTestingAll = true;
     rebuildProfileCaches();
     emit busyChanged();
     emit profilesChanged();
+    emit toastMessage(QStringLiteral("Pinging %1 profile(s)...").arg(targets.size()));
 
     m_pingTester.testBatch(
         targets,
